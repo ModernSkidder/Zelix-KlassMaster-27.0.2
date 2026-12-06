@@ -1,0 +1,66 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'com.zelix'
+version = '27.0.2'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation files('lib/ant-1.10.11.jar', 'lib/stubs-wtk.jar')
+
+    if (file('lib/zkm-runtime.jar').exists()) implementation files('lib/zkm-runtime.jar')
+    if (file('lib/zkm-residue.jar').exists()) implementation files('lib/zkm-residue.jar')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    if (JavaVersion.current() == JavaVersion.VERSION_1_8) {
+        sourceCompatibility = '1.8'
+        targetCompatibility = '1.8'
+    } else {
+        options.release = 8
+    }
+    options.compilerArgs += ['-nowarn', '-Xmaxerrs', '10000']
+}
+
+application {
+    mainClass = 'com.zelix.ZKM'
+}
+
+jar {
+    archiveBaseName = 'ZKM'
+    manifest {
+        attributes 'Main-Class': 'com.zelix.ZKM'
+    }
+
+    if (file('lib/zkm-runtime.jar').exists()) from(zipTree('lib/zkm-runtime.jar')) { exclude 'META-INF/**' }
+    if (file('lib/zkm-residue.jar').exists()) from(zipTree('lib/zkm-residue.jar')) { exclude 'META-INF/**' }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+// `gradle run` / `gradlew run` launches the GUI using the packaged jar,
+// exactly like `java -jar build/libs/ZKM-27.0.2.jar`.
+tasks.named('run', JavaExec) {
+    dependsOn tasks.named('jar')
+    classpath = files(tasks.named('jar').get().archiveFile) + configurations.runtimeClasspath
+    mainClass = application.mainClass
+    workingDir = projectDir
+}
+
+// Same as `run` but never re-checks up-to-date, handy while iterating on the UI.
+tasks.register('runJar', JavaExec) {
+    dependsOn tasks.named('jar')
+    classpath = files(tasks.named('jar').get().archiveFile) + configurations.runtimeClasspath
+    mainClass = application.mainClass
+    workingDir = projectDir
+}

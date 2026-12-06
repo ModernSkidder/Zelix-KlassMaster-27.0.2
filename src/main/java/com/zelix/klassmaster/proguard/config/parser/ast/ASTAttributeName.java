@@ -1,0 +1,29 @@
+package com.zelix.klassmaster.proguard.config.parser.ast;
+
+import com.zelix.klassmaster.exceptions.ZKMException;
+import com.zelix.klassmaster.proguard.NegatableClause;
+import com.zelix.klassmaster.proguard.ProGuardConfigTranslator;
+import com.zelix.klassmaster.proguard.config.parser.ProGuardConfigNode;
+
+import java.io.IOException;
+
+public class ASTAttributeName extends ProGuardValueNode implements NegatableClause {
+    public boolean negated;
+
+    public ASTAttributeName() {
+        super(69);
+    }
+
+    @Override
+    public void setNegated() {
+        this.negated = true;
+    }
+
+    @Override
+    public void translate(Object proGuardConfigNode2, Object proGuardConfigTranslator2) throws ZKMException, IOException {
+        ProGuardConfigNode proGuardConfigNode = (ProGuardConfigNode) proGuardConfigNode2;
+        ProGuardConfigTranslator proGuardConfigTranslator = (ProGuardConfigTranslator) proGuardConfigTranslator2;
+        super.translate(proGuardConfigNode, proGuardConfigTranslator);
+        ((ASTKeepAttributesOption) this.jjtGetParent()).addAttributeName((this.negated ? "!" : "") + this.getValue());
+    }
+}

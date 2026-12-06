@@ -1,0 +1,80 @@
+package com.zelix.klassmaster.ui;
+
+import com.zelix.klassmaster.classfile.MethodInfo;
+import com.zelix.klassmaster.classfile.hierarchy.ClassRepository;
+import com.zelix.klassmaster.exceptions.InvalidEditException;
+import com.zelix.klassmaster.exceptions.ZKMException;
+import com.zelix.klassmaster.ui.component.PlatformAwareJList;
+import com.zelix.klassmaster.util.ListenerRegistry;
+
+import javax.swing.*;
+import java.io.IOException;
+
+public class MethodPropertiesPanel extends MemberPropertiesPanel {
+    public MethodPropertiesPanel(MethodInfo methodInfo1, ClassRepository classRepository1, ZKMMainWindow zkmMainWindow,
+            ListenerRegistry listenerRegistry1) {
+        super(methodInfo1, classRepository1, zkmMainWindow, listenerRegistry1);
+    }
+
+    @Override
+    public void applyAccessFlags(int accessFlags) throws ZKMException, IOException {
+        ClassRepository classRepository1;
+        if ((accessFlags & 1024) != 0) {
+            if ((accessFlags & 2) != 0) {
+                throw new InvalidEditException("An abstract method cannot also be private");
+            }
+
+            if ((accessFlags & 8) != 0) {
+                throw new InvalidEditException("An abstract method cannot also be static");
+            }
+
+            if ((accessFlags & 16) != 0) {
+                throw new InvalidEditException("An abstract method cannot also be final");
+            }
+
+            if ((accessFlags & 256) != 0) {
+                throw new InvalidEditException("An abstract method cannot also be native");
+            }
+
+            if ((accessFlags & 32) != 0) {
+                throw new InvalidEditException("An abstract method cannot also be synchronized");
+            }
+
+            classRepository1 = super.classRepository;
+        } else {
+            classRepository1 = super.classRepository;
+        }
+
+        synchronized (classRepository1) {
+            super.memberInfo.setAccessFlags(accessFlags);
+        }
+    }
+
+    @Override
+    public void renameMember(Object context) throws ZKMException, IOException {}
+
+    @Override
+    public void initModifierIndices() {
+        super.initModifierIndices();
+        super.abstractIndex = 0;
+        super.staticIndex = 1;
+        super.finalIndex = 2;
+        super.synchronizedIndex = 3;
+        super.nativeIndex = 4;
+    }
+
+    @Override
+    public void populateModifierList(PlatformAwareJList platformAwareJList) {
+        DefaultListModel defaultListModel = (DefaultListModel) platformAwareJList.getModel();
+        defaultListModel.addElement("abstract");
+        defaultListModel.addElement("static");
+        defaultListModel.addElement("final");
+        defaultListModel.addElement("synchronized");
+        defaultListModel.addElement("native");
+    }
+
+    @Override
+    public int getRetainedFlagsMask() {
+        return -1344;
+    }
+}

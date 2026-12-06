@@ -1,0 +1,721 @@
+package com.zelix.klassmaster.script;
+
+import com.zelix.klassmaster.archive.DirectoryFileLister;
+import com.zelix.klassmaster.archive.ZKMFileUtils;
+import com.zelix.klassmaster.classfile.hierarchy.ClassRepository;
+import com.zelix.klassmaster.classfile.hierarchy.ClasspathClassLoader;
+import com.zelix.klassmaster.classfile.hierarchy.ZKMClasspath;
+import com.zelix.klassmaster.config.HiddenOptionFlags;
+import com.zelix.klassmaster.config.IgnoreMissingReferencesSpec;
+import com.zelix.klassmaster.exceptions.ZKMException;
+import com.zelix.klassmaster.exceptions.ZKMProcessingException;
+import com.zelix.klassmaster.exceptions.ZKMRuntimeException;
+import com.zelix.klassmaster.log.AbstractMessageLog;
+import com.zelix.klassmaster.obfuscator.exclude.FixedClassesExclusionSet;
+import com.zelix.klassmaster.obfuscator.trim.ClassMemberSets;
+import com.zelix.klassmaster.util.LinkedSetMultimap;
+import com.zelix.klassmaster.util.ObservableHolder;
+import com.zelix.klassmaster.util.SetMultiMap;
+import com.zelix.klassmaster.util.SystemEnvironmentConstants;
+
+import java.io.*;
+import java.util.*;
+import java.util.Map.Entry;
+
+public class ScriptEnvironment extends AbstractMessageLog {
+    public final boolean proGuardMappingInputEnabled;
+    public FixedClassesExclusionSet fixedClassesExclusionSet;
+    public String trimLogFileName;
+    public boolean looseClassFilesLoaded;
+    public String defaultTrimExcludeFile;
+    public boolean microEditionClassesPresent;
+    public String defaultParamChangesExcludeFile;
+    public String defaultParamObfuscationExcludeFile;
+    public boolean skipMidpPreverification;
+    public IgnoreMissingReferencesSpec ignoreMissingReferencesSpec;
+    public String defaultExcludeFile;
+    public ClassMemberSets trimExclusionMemberSets;
+    public File defaultDirectory;
+    public List versionedClasspaths;
+    public boolean stackMapUpdateSkipped;
+    public ArrayList excludeStatements = new ArrayList();
+    public ArrayList ignoreMissingReferencesStatements = new ArrayList();
+    public ArrayList trimExcludeStatements = new ArrayList();
+    public ArrayList unexcludeStatements = new ArrayList();
+    public ArrayList trimUnexcludeStatements = new ArrayList();
+    public ArrayList obfuscateReferencesIncludeStatements = new ArrayList();
+    public ArrayList obfuscateReferencesExcludeStatements = new ArrayList();
+    public ArrayList accessedByReflectionStatements = new ArrayList();
+    public ArrayList accessedByReflectionExcludeStatements = new ArrayList();
+    public ArrayList obfuscateFlowExcludeStatements = new ArrayList();
+    public ArrayList obfuscateFlowUnexcludeStatements = new ArrayList();
+    public ArrayList obfuscateExceptionsExcludeStatements = new ArrayList();
+    public ArrayList obfuscateExceptionsUnexcludeStatements = new ArrayList();
+    public ArrayList stringEncryptionExcludeStatements = new ArrayList();
+    public ArrayList stringEncryptionUnexcludeStatements = new ArrayList();
+    public ArrayList integerEncryptionExcludeStatements = new ArrayList();
+    public ArrayList integerEncryptionUnexcludeStatements = new ArrayList();
+    public ArrayList longEncryptionExcludeStatements = new ArrayList();
+    public ArrayList longEncryptionUnexcludeStatements = new ArrayList();
+    public ArrayList existingSerializedClassesStatements = new ArrayList();
+    public ArrayList fixedClassesStatements = new ArrayList();
+    public ArrayList groupingsStatements = new ArrayList();
+    public ArrayList removeMethodCallsIncludeStatements = new ArrayList();
+    public ArrayList removeMethodCallsExcludeStatements = new ArrayList();
+    public ArrayList paramChangesIncludeStatements = new ArrayList();
+    public ArrayList paramChangesExcludeStatements = new ArrayList();
+    public ArrayList paramObfuscationIncludeStatements = new ArrayList();
+    public ArrayList paramObfuscationExcludeStatements = new ArrayList();
+    public LinkedSetMultimap classInitializationOrder = new LinkedSetMultimap();
+    public ClassRepository classRepository;
+    public ZKMClasspath classpath;
+    public String logFileName;
+
+    public ScriptEnvironment(ClassRepository classRepository1, ZKMClasspath zkmClasspath, String text,
+            PrintWriter printWriter) {
+        super(true);
+        this.classRepository = classRepository1;
+        this.classpath = zkmClasspath;
+
+        try {
+            this.setDefaultFileNames(
+                    "ZKM_TrimLog.txt",
+                    "defaultExclude.txt",
+                    "defaultTrimExclude.txt",
+                    "defaultMethodParameterChangesExclude.txt",
+                    "defaultMethodParameterObfuscationExclude.txt",
+                    SystemEnvironmentConstants.USER_DIR
+            );
+        } catch (ZKMProcessingException zkmProcessingException) {}
+
+        ScriptEnvironment scriptEnvironment2;
+        String text2;
+        if (text == null) {
+            this.logFileName = "ZKM_log.txt";
+            scriptEnvironment2 = this;
+            text2 = this.logFileName;
+        } else {
+            this.logFileName = text;
+            scriptEnvironment2 = this;
+            text2 = this.logFileName;
+        }
+
+        scriptEnvironment2.validateLogFileName(text2, this.trimLogFileName);
+        this.logFileName = new File(this.logFileName).getAbsolutePath();
+        super.logWriter = printWriter;
+        this.proGuardMappingInputEnabled = false;
+    }
+
+    public ScriptEnvironment(ClassRepository classRepository1, ZKMClasspath zkmClasspath, boolean flag, String text,
+            String text2, String text3, String text4, String text5, String text6, String text7, boolean flag2,
+            boolean skipMidpPreverification, boolean proGuardMappingInputEnabled) throws ZKMException {
+        super(flag);
+        this.classRepository = classRepository1;
+        this.classpath = zkmClasspath;
+        super.throwOnFatalError = flag2;
+        this.skipMidpPreverification = skipMidpPreverification;
+        this.proGuardMappingInputEnabled = proGuardMappingInputEnabled;
+        this.setDefaultFileNames(text2, text3, text4, text5, text6, text7);
+        if (text != null && text.trim().length() != 0) {
+            this.logFileName = ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(text), this.defaultDirectory);
+        } else {
+            this.logFileName = "ZKM_log.txt";
+        }
+
+        if (ZKMFileUtils.isRelativePath(this.logFileName)) {
+            this.logFileName = new File(this.defaultDirectory, this.logFileName).getAbsolutePath();
+        } else {
+            this.logFileName = new File(this.logFileName).getAbsolutePath();
+        }
+
+        try {
+            File file1 = new File(this.logFileName);
+            this.validateLogFileName(this.logFileName, this.trimLogFileName);
+            File file2 = file1.getParentFile();
+            if (!file2.exists()) {
+                DirectoryFileLister.ensureDirectoryExists(file2.getAbsolutePath());
+            }
+
+            ObservableHolder observableHolder = new ObservableHolder();
+            if (!ZKMFileUtils.canWriteAndReadFile(this.logFileName, observableHolder)) {
+                throw new ZKMProcessingException(
+                        "Log file \"" + this.logFileName + "\" could not be created, modified and read. : '" + (String) observableHolder.getValue() + "' (B)"
+                );
+            }
+
+            super.logWriter = new PrintWriter(new OutputStreamWriter(new FileOutputStream(file1), "UTF-8"), true);
+        } catch (IOException iOException) {
+            throw new ZKMProcessingException("Log file \"" + this.logFileName + "\" could not be opened : " + iOException);
+        }
+
+        if (text7 != null) {
+            this.logMessage("Default directory set to '" + this.defaultDirectory.getAbsolutePath() + "'" + HiddenOptionFlags.LINE_SEPARATOR);
+        }
+    }
+
+    public ScriptEnvironment(ClassRepository classRepository1, ZKMClasspath zkmClasspath, String text, String text2,
+            String text3, String text4, String text5, String text6, String text7) throws ZKMException {
+        this(classRepository1, zkmClasspath, false, text, text2, text3, text4, text5, text6, text7, false, false, false);
+    }
+
+    public void addAccessedByReflectionStatement(Object context) {
+        this.accessedByReflectionStatements.add(context);
+    }
+
+    public void setDefaultFileNames(String text, String text2, String text3, String text4, String text5,
+            String text6) throws ZKMProcessingException {
+        if (text6 != null) {
+            this.defaultDirectory = new File(ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(text6), (File) null));
+            if (!this.defaultDirectory.exists() || !this.defaultDirectory.isDirectory()) {
+                throw new ZKMProcessingException(
+                        "ERROR: Default directory \"" + this.defaultDirectory.getAbsolutePath() + "\" does not exist or it is not a directory"
+                );
+            }
+
+            this.defaultDirectory = new File(this.defaultDirectory.getAbsolutePath());
+        } else if (HiddenOptionFlags.DEFAULT_DIR != null) {
+            this.defaultDirectory = new File(ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(HiddenOptionFlags.DEFAULT_DIR), (File) null));
+            if (!this.defaultDirectory.exists() || !this.defaultDirectory.isDirectory()) {
+                throw new ZKMProcessingException(
+                        "ERROR: Default directory \""
+                                + this.defaultDirectory.getAbsolutePath()
+                                + "\" specified by \""
+                                + "ZKM_DEFAULT_DIR"
+                                + "\" does not exist or it is not a directory"
+                );
+            }
+        } else {
+            this.defaultDirectory = new File(SystemEnvironmentConstants.USER_DIR);
+        }
+
+        if (text != null && text.trim().length() != 0) {
+            this.trimLogFileName = ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(text), this.defaultDirectory);
+        } else {
+            this.trimLogFileName = "ZKM_TrimLog.txt";
+        }
+
+        if (ZKMFileUtils.isRelativePath(this.trimLogFileName)) {
+            this.trimLogFileName = new File(this.defaultDirectory, this.trimLogFileName).getAbsolutePath();
+        } else {
+            this.trimLogFileName = new File(this.trimLogFileName).getAbsolutePath();
+        }
+
+        if (text2 != null && text2.trim().length() != 0) {
+            this.defaultExcludeFile = ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(text2), this.defaultDirectory);
+        } else {
+            this.defaultExcludeFile = "defaultExclude.txt";
+        }
+
+        if (ZKMFileUtils.isRelativePath(this.defaultExcludeFile)) {
+            this.defaultExcludeFile = new File(this.defaultDirectory, this.defaultExcludeFile).getAbsolutePath();
+        } else {
+            this.defaultExcludeFile = new File(this.defaultExcludeFile).getAbsolutePath();
+        }
+
+        if (text3 != null && text3.trim().length() != 0) {
+            this.defaultTrimExcludeFile = ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(text3), this.defaultDirectory);
+        } else {
+            this.defaultTrimExcludeFile = "defaultTrimExclude.txt";
+        }
+
+        if (text4 != null && text4.trim().length() != 0) {
+            this.defaultParamChangesExcludeFile = ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(text4), this.defaultDirectory);
+        } else {
+            this.defaultParamChangesExcludeFile = "defaultMethodParameterChangesExclude.txt";
+        }
+
+        if (text5 != null && text5.trim().length() != 0) {
+            this.defaultParamObfuscationExcludeFile = ZKMFileUtils.resolveDotRelativePath(ZKMFileUtils.normalizeSeparators(text5), this.defaultDirectory);
+        } else {
+            this.defaultParamObfuscationExcludeFile = "defaultMethodParameterObfuscationExclude.txt";
+        }
+
+        if (ZKMFileUtils.isRelativePath(this.defaultTrimExcludeFile)) {
+            this.defaultTrimExcludeFile = new File(this.defaultDirectory, this.defaultTrimExcludeFile).getAbsolutePath();
+        } else {
+            this.defaultTrimExcludeFile = new File(this.defaultTrimExcludeFile).getAbsolutePath();
+        }
+    }
+
+    public File getDefaultDirectory() {
+        return this.defaultDirectory;
+    }
+
+    public void resetIntegerEncryptionExclusions() {
+        this.integerEncryptionExcludeStatements = new ArrayList();
+        this.integerEncryptionUnexcludeStatements = new ArrayList();
+    }
+
+    public void addRemoveMethodCallsExcludeStatement(Object context) {
+        this.removeMethodCallsExcludeStatements.add(context);
+    }
+
+    public List getAccessedByReflectionStatements() {
+        return this.accessedByReflectionStatements;
+    }
+
+    public void addUnexcludeStatement(Object context) {
+        this.unexcludeStatements.add(context);
+    }
+
+    public void addExcludeStatement(Object context) {
+        this.excludeStatements.add(context);
+    }
+
+    public boolean isStackMapUpdateSkipped() {
+        return this.stackMapUpdateSkipped;
+    }
+
+    public void setStackMapUpdateSkipped(boolean stackMapUpdateSkipped) {
+        this.stackMapUpdateSkipped = stackMapUpdateSkipped;
+    }
+
+    public List getStringEncryptionUnexcludeStatements() {
+        return this.stringEncryptionUnexcludeStatements;
+    }
+
+    public List getParamChangesIncludeStatements() {
+        return this.paramChangesIncludeStatements;
+    }
+
+    public void resetClassInitializationOrder() {
+        this.classInitializationOrder = new LinkedSetMultimap();
+    }
+
+    public void addRemoveMethodCallsIncludeStatement(Object context) {
+        this.removeMethodCallsIncludeStatements.add(context);
+    }
+
+    public List getFixedClassesStatements() {
+        return this.fixedClassesStatements;
+    }
+
+    public void addObfuscateFlowUnexcludeStatement(Object context) {
+        this.obfuscateFlowUnexcludeStatements.add(context);
+    }
+
+    public SetMultiMap getClassInitializationOrder() {
+        return this.classInitializationOrder;
+    }
+
+    public void resetExclusions() {
+        this.excludeStatements = new ArrayList();
+        this.unexcludeStatements = new ArrayList();
+    }
+
+    public List getGroupingsStatements() {
+        return this.groupingsStatements;
+    }
+
+    public void addIntegerEncryptionUnexcludeStatement(Object context) {
+        this.integerEncryptionUnexcludeStatements.add(context);
+    }
+
+    public void resetParamObfuscationExclusions() {
+        this.paramObfuscationIncludeStatements = new ArrayList();
+        this.paramObfuscationExcludeStatements = new ArrayList();
+    }
+
+    public void addLongEncryptionUnexcludeStatement(Object context) {
+        this.longEncryptionUnexcludeStatements.add(context);
+    }
+
+    public void addAccessedByReflectionExcludeStatement(Object context) {
+        this.accessedByReflectionExcludeStatements.add(context);
+    }
+
+    public void addLongEncryptionExcludeStatement(Object context) {
+        this.longEncryptionExcludeStatements.add(context);
+    }
+
+    public List getParamObfuscationIncludeStatements() {
+        return this.paramObfuscationIncludeStatements;
+    }
+
+    public boolean hasMicroEditionClasses() {
+        return this.microEditionClassesPresent;
+    }
+
+    public void validateLogFileName(String text, String text2) {
+        if (text == null) {
+            throw new ZKMRuntimeException("The Zelix KlassMaster log file name cannot be null");
+        }
+
+        boolean flag;
+        if (ZKMFileUtils.caseSensitiveFileSystem) {
+            if (text.equals(text2)) {
+                throw new ZKMRuntimeException("The Zelix KlassMaster log file name cannot be the same as the Trim log file name. : " + ZKMFileUtils.OS_NAME);
+            }
+
+            flag = ZKMFileUtils.caseSensitiveFileSystem;
+        } else {
+            flag = ZKMFileUtils.caseSensitiveFileSystem;
+        }
+
+        if (!flag && text.equalsIgnoreCase(text2)) {
+            throw new ZKMRuntimeException("The Zelix KlassMaster log file name cannot be the same as the Trim log file name. : " + ZKMFileUtils.OS_NAME);
+        }
+    }
+
+    public List getLongEncryptionExcludeStatements() {
+        return this.longEncryptionExcludeStatements;
+    }
+
+    public List getAccessedByReflectionExcludeStatements() {
+        return this.accessedByReflectionExcludeStatements;
+    }
+
+    public String getDefaultParamChangesExcludeFile() {
+        return this.defaultParamChangesExcludeFile;
+    }
+
+    public List getObfuscateReferencesExcludeStatements() {
+        return this.obfuscateReferencesExcludeStatements;
+    }
+
+    public List getObfuscateReferencesIncludeStatements() {
+        return this.obfuscateReferencesIncludeStatements;
+    }
+
+    public List getObfuscateFlowUnexcludeStatements() {
+        return this.obfuscateFlowUnexcludeStatements;
+    }
+
+    public void addObfuscateFlowExcludeStatement(Object context) {
+        this.obfuscateFlowExcludeStatements.add(context);
+    }
+
+    public void resetObfuscateExceptionsExclusions() {
+        this.obfuscateExceptionsExcludeStatements = new ArrayList();
+        this.obfuscateExceptionsUnexcludeStatements = new ArrayList();
+    }
+
+    public void resetAccessedByReflection() {
+        this.accessedByReflectionStatements = new ArrayList();
+        this.accessedByReflectionExcludeStatements = new ArrayList();
+    }
+
+    public ClassMemberSets getTrimExclusionMemberSets() {
+        return this.trimExclusionMemberSets;
+    }
+
+    public void setTrimExclusionMemberSets(ClassMemberSets classMemberSets) {
+        this.trimExclusionMemberSets = classMemberSets;
+    }
+
+    public void addTrimUnexcludeStatement(Object context) {
+        this.trimUnexcludeStatements.add(context);
+    }
+
+    public void resetRemoveMethodCalls() {
+        this.removeMethodCallsIncludeStatements = new ArrayList();
+        this.removeMethodCallsExcludeStatements = new ArrayList();
+    }
+
+    public void resetObfuscateReferenceExclusions() {
+        this.obfuscateReferencesIncludeStatements = new ArrayList();
+        this.obfuscateReferencesExcludeStatements = new ArrayList();
+    }
+
+    public ZKMClasspath getClasspathForVersion(Integer integer) throws ZKMException, IOException {
+        if (integer == null) {
+            return this.classpath;
+        }
+
+        ClasspathClassLoader classpathClassLoader1 = this.classpath.getClassLoader();
+        ZKMClasspath zkmClasspath = null;
+        if (this.versionedClasspaths == null) {
+            this.versionedClasspaths = new ArrayList();
+            zkmClasspath = new ZKMClasspath(System.getProperty("java.class.path"), integer);
+            classpathClassLoader1.addVersionedClasspath(zkmClasspath);
+            this.versionedClasspaths.add(zkmClasspath);
+        } else {
+            int count = this.versionedClasspaths.size();
+            boolean flag = false;
+
+            for (int i = 0; i < count; i++) {
+                ZKMClasspath zkmClasspath1 = (ZKMClasspath) this.versionedClasspaths.get(i);
+                if (zkmClasspath1.getReleaseVersion().equals(integer)) {
+                    zkmClasspath = zkmClasspath1;
+                    flag = true;
+                    break;
+                }
+            }
+
+            if (!flag) {
+                zkmClasspath = new ZKMClasspath(System.getProperty("java.class.path"), integer);
+                classpathClassLoader1.addVersionedClasspath(zkmClasspath);
+                this.versionedClasspaths.add(zkmClasspath);
+            }
+
+            if (this.versionedClasspaths.size() > 1) {
+                Collections.sort(this.versionedClasspaths, (zkmClasspathx, zkmClasspath1x) -> ((com.zelix.klassmaster.classfile.hierarchy.ZKMClasspath) zkmClasspathx).getReleaseVersion() - ((com.zelix.klassmaster.classfile.hierarchy.ZKMClasspath) zkmClasspath1x).getReleaseVersion());
+            }
+        }
+
+        return zkmClasspath;
+    }
+
+    public List getObfuscateExceptionsUnexcludeStatements() {
+        return this.obfuscateExceptionsUnexcludeStatements;
+    }
+
+    public void addParamChangesIncludeStatement(Object context) {
+        this.paramChangesIncludeStatements.add(context);
+    }
+
+    public FixedClassesExclusionSet getFixedClassesExclusionSet() {
+        return this.fixedClassesExclusionSet;
+    }
+
+    public void setFixedClassesExclusionSet(FixedClassesExclusionSet fixedClassesExclusionSet1) {
+        this.fixedClassesExclusionSet = fixedClassesExclusionSet1;
+    }
+
+    public boolean throwsOnFatalError() {
+        return super.throwOnFatalError;
+    }
+
+    public String getDefaultExcludeFile() {
+        return this.defaultExcludeFile;
+    }
+
+    public void resetTrimExclusions() {
+        this.trimExcludeStatements = new ArrayList();
+        this.trimUnexcludeStatements = new ArrayList();
+        this.trimExclusionMemberSets = null;
+    }
+
+    public List getObfuscateExceptionsExcludeStatements() {
+        return this.obfuscateExceptionsExcludeStatements;
+    }
+
+    public String getDefaultParamObfuscationExcludeFile() {
+        return this.defaultParamObfuscationExcludeFile;
+    }
+
+    public void resetObfuscateFlowExclusions() {
+        this.obfuscateFlowExcludeStatements = new ArrayList();
+        this.obfuscateFlowUnexcludeStatements = new ArrayList();
+    }
+
+    public List getTrimUnexcludeStatements() {
+        return this.trimUnexcludeStatements;
+    }
+
+    public void resetGroupings() {
+        this.groupingsStatements = new ArrayList();
+    }
+
+    public List getTrimExcludeStatements() {
+        return this.trimExcludeStatements;
+    }
+
+    public void addParamChangesExcludeStatement(Object context) {
+        this.paramChangesExcludeStatements.add(context);
+    }
+
+    public ClassRepository getClassRepository() {
+        return this.classRepository;
+    }
+
+    public void addGroupingsStatement(Object context) {
+        this.groupingsStatements.add(context);
+    }
+
+    public boolean hasClassInitializationOrder() {
+        return this.classInitializationOrder != null;
+    }
+
+    public String getLogFileName() {
+        return this.logFileName;
+    }
+
+    public void addParamObfuscationIncludeStatement(Object context) {
+        this.paramObfuscationIncludeStatements.add(context);
+    }
+
+    public void resetParamChangesExclusions() {
+        this.paramChangesIncludeStatements = new ArrayList();
+        this.paramChangesExcludeStatements = new ArrayList();
+    }
+
+    public List getIntegerEncryptionExcludeStatements() {
+        return this.integerEncryptionExcludeStatements;
+    }
+
+    public boolean isMidpPreverificationSkipped() {
+        return this.skipMidpPreverification;
+    }
+
+    public void buildIgnoreMissingReferencesSpec() {
+        if (this.ignoreMissingReferencesStatements.size() > 0) {
+            this.ignoreMissingReferencesSpec = new IgnoreMissingReferencesSpec(this.classRepository, this.ignoreMissingReferencesStatements, this);
+        }
+    }
+
+    public void addObfuscateReferencesIncludeStatement(Object context) {
+        this.obfuscateReferencesIncludeStatements.add(context);
+    }
+
+    public IgnoreMissingReferencesSpec getIgnoreMissingReferencesSpec() {
+        return this.ignoreMissingReferencesSpec;
+    }
+
+    public void resetIgnoreMissingReferences() {
+        this.ignoreMissingReferencesSpec = null;
+        this.ignoreMissingReferencesStatements = new ArrayList();
+    }
+
+    public void addParamObfuscationExcludeStatement(Object context) {
+        this.paramObfuscationExcludeStatements.add(context);
+    }
+
+    public List getExcludeStatements() {
+        return this.excludeStatements;
+    }
+
+    public List getStringEncryptionExcludeStatements() {
+        return this.stringEncryptionExcludeStatements;
+    }
+
+    public String getTrimLogFileName() {
+        return this.trimLogFileName;
+    }
+
+    public List getExistingSerializedClassesStatements() {
+        return this.existingSerializedClassesStatements;
+    }
+
+    public void addObfuscateExceptionsExcludeStatement(Object context) {
+        this.obfuscateExceptionsExcludeStatements.add(context);
+    }
+
+    public void addIgnoreMissingReferencesStatement(Object context) {
+        this.ignoreMissingReferencesStatements.add(context);
+    }
+
+    public String getDefaultTrimExcludeFile() {
+        return this.defaultTrimExcludeFile;
+    }
+
+    public List getRemoveMethodCallsExcludeStatements() {
+        return this.removeMethodCallsExcludeStatements;
+    }
+
+    @Override
+    public void closeLog() {
+        super.closeLog();
+        if (this.classpath != null) {
+            this.classpath.closeJrtFileSystem();
+        }
+    }
+
+    public void addStringEncryptionExcludeStatement(Object context) {
+        this.stringEncryptionExcludeStatements.add(context);
+    }
+
+    public List getObfuscateFlowExcludeStatements() {
+        return this.obfuscateFlowExcludeStatements;
+    }
+
+    public void addIntegerEncryptionExcludeStatement(Object context) {
+        this.integerEncryptionExcludeStatements.add(context);
+    }
+
+    public void addClassInitializationOrder(SetMultiMap setMultiMap) {
+        Iterator iterator = setMultiMap.entrySet().iterator();
+
+        while (iterator.hasNext()) {
+            Entry entry = (Entry) iterator.next();
+            this.classInitializationOrder.addValues(entry.getKey(), (Collection) entry.getValue());
+        }
+    }
+
+    public List getLongEncryptionUnexcludeStatements() {
+        return this.longEncryptionUnexcludeStatements;
+    }
+
+    public List getParamChangesExcludeStatements() {
+        return this.paramChangesExcludeStatements;
+    }
+
+    public void resetFixedClasses() {
+        this.fixedClassesStatements = new ArrayList();
+        this.fixedClassesExclusionSet = null;
+    }
+
+    public void resetExistingSerializedClasses() {
+        this.existingSerializedClassesStatements = new ArrayList();
+    }
+
+    public List getUnexcludeStatements() {
+        return this.unexcludeStatements;
+    }
+
+    public void addStringEncryptionUnexcludeStatement(Object context) {
+        this.stringEncryptionUnexcludeStatements.add(context);
+    }
+
+    public List getRemoveMethodCallsIncludeStatements() {
+        return this.removeMethodCallsIncludeStatements;
+    }
+
+    public void resetStringEncryptionExclusions() {
+        this.stringEncryptionExcludeStatements = new ArrayList();
+        this.stringEncryptionUnexcludeStatements = new ArrayList();
+    }
+
+    public void clearTrimExclusionMemberSets() {
+        this.trimExclusionMemberSets = null;
+    }
+
+    public void addObfuscateReferencesExcludeStatement(Object context) {
+        this.obfuscateReferencesExcludeStatements.add(context);
+    }
+
+    public void addTrimExcludeStatement(Object context) {
+        this.trimExcludeStatements.add(context);
+    }
+
+    public boolean isProGuardMappingInputEnabled() {
+        return this.proGuardMappingInputEnabled;
+    }
+
+    public void setMicroEditionClassesPresent(boolean microEditionClassesPresent) {
+        this.microEditionClassesPresent = microEditionClassesPresent;
+    }
+
+    public List getParamObfuscationExcludeStatements() {
+        return this.paramObfuscationExcludeStatements;
+    }
+
+    public void addExistingSerializedClassesStatement(Object context) {
+        this.existingSerializedClassesStatements.add(context);
+    }
+
+    public boolean isLooseClassFilesLoaded() {
+        return this.looseClassFilesLoaded;
+    }
+
+    public void setLooseClassFilesLoaded(boolean looseClassFilesLoaded) {
+        this.looseClassFilesLoaded = looseClassFilesLoaded;
+    }
+
+    public List getIntegerEncryptionUnexcludeStatements() {
+        return this.integerEncryptionUnexcludeStatements;
+    }
+
+    public void resetLongEncryptionExclusions() {
+        this.longEncryptionExcludeStatements = new ArrayList();
+        this.longEncryptionUnexcludeStatements = new ArrayList();
+    }
+
+    public void addObfuscateExceptionsUnexcludeStatement(Object context) {
+        this.obfuscateExceptionsUnexcludeStatements.add(context);
+    }
+
+    public void addFixedClassesStatement(Object context) {
+        this.fixedClassesStatements.add(context);
+    }
+}

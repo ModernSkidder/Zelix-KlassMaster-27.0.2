@@ -1,0 +1,270 @@
+package com.zelix.klassmaster.ui;
+
+import com.zelix.klassmaster.classfile.MemberInfo;
+import com.zelix.klassmaster.classfile.hierarchy.ClassRepository;
+import com.zelix.klassmaster.exceptions.ClassFileLoadException;
+import com.zelix.klassmaster.exceptions.DuplicateFieldException;
+import com.zelix.klassmaster.exceptions.InvalidEditException;
+import com.zelix.klassmaster.exceptions.ZKMException;
+import com.zelix.klassmaster.ui.component.PlatformAwareJList;
+import com.zelix.klassmaster.ui.component.SwingUtils;
+import com.zelix.klassmaster.ui.dialog.MessageBoxDialog;
+import com.zelix.klassmaster.util.ListenerRegistry;
+import com.zelix.klassmaster.util.MutableInt;
+import com.zelix.klassmaster.util.ZKMUtils;
+
+import java.io.IOException;
+
+public abstract class MemberPropertiesPanel extends NameModifiersEditPanel {
+    public MemberInfo memberInfo;
+
+    public MemberPropertiesPanel(MemberInfo memberInfo1, ClassRepository classRepository1, ZKMMainWindow zkmMainWindow,
+            ListenerRegistry listenerRegistry1) {
+        super(classRepository1, zkmMainWindow);
+        this.memberInfo = memberInfo1;
+        listenerRegistry1.addObserver(memberInfo1, this, "DescListObservers");
+    }
+
+    @Override
+    public final boolean isModifierSelectionChanged() {
+        return super.accessComboBox.getSelectedIndex() != super.originalAccessIndex
+                || super.modifierList.isSelectedIndex(super.abstractIndex) != super.originalModifierIndices.contains(super.abstractKey)
+                || super.modifierList.isSelectedIndex(super.staticIndex) != super.originalModifierIndices.contains(super.staticKey)
+                || super.modifierList.isSelectedIndex(super.finalIndex) != super.originalModifierIndices.contains(super.finalKey)
+                || super.modifierList.isSelectedIndex(super.synchronizedIndex) != super.originalModifierIndices.contains(super.synchronizedKey)
+                || super.modifierList.isSelectedIndex(super.nativeIndex) != super.originalModifierIndices.contains(super.nativeKey)
+                || super.modifierList.isSelectedIndex(super.volatileIndex) != super.originalModifierIndices.contains(super.volatileKey)
+                || super.modifierList.isSelectedIndex(super.transientIndex) != super.originalModifierIndices.contains(super.transientKey);
+    }
+
+    @Override
+    public void handleChangeOnEdt(Object context, Object mutableInt, Object context2,
+            Object context3) throws ZKMException, IOException {
+        label108:
+        {
+            MemberPropertiesPanel memberPropertiesPanel1;
+            MemberInfo memberInfo1;
+            if (mutableInt != null) {
+                if (mutableInt == null || !(mutableInt instanceof MutableInt) || ((MutableInt) mutableInt).getValue() != 0) {
+                    break label108;
+                }
+
+                memberPropertiesPanel1 = this;
+                memberInfo1 = this.memberInfo;
+            } else {
+                memberPropertiesPanel1 = this;
+                memberInfo1 = this.memberInfo;
+            }
+
+            memberPropertiesPanel1.originalName = memberInfo1.getSourceName();
+            super.existingNameLbl.setText(super.originalName);
+            super.propertyEditFld.setText(super.originalName);
+        }
+
+        if (mutableInt == null || mutableInt != null && mutableInt instanceof MutableInt && ((MutableInt) mutableInt).getValue() == 1) {
+            super.originalModifierIndices = ZKMUtils.createNamedSet();
+            if (this.memberInfo.isPublic()) {
+                super.accessComboBox.setSelectedIndex(super.publicIndex);
+                super.originalAccessIndex = super.publicIndex;
+            } else if (this.memberInfo.isProtected()) {
+                super.accessComboBox.setSelectedIndex(super.protectedIndex);
+                super.originalAccessIndex = super.protectedIndex;
+            } else if (this.memberInfo.isStrictlyPrivate()) {
+                super.accessComboBox.setSelectedIndex(super.privateIndex);
+                super.originalAccessIndex = super.privateIndex;
+            } else {
+                super.accessComboBox.setSelectedIndex(super.packageIndex);
+                super.originalAccessIndex = super.packageIndex;
+            }
+
+            if (this.memberInfo.isAbstract()) {
+                if (!super.modifierList.isSelectedIndex(super.abstractIndex)) {
+                    super.modifierList.addSelectionInterval(super.abstractIndex, super.abstractIndex);
+                }
+
+                super.originalModifierIndices.add(super.abstractKey);
+            } else if (super.modifierList.isSelectedIndex(super.abstractIndex)) {
+                super.modifierList.removeSelectionInterval(super.abstractIndex, super.abstractIndex);
+            }
+
+            if (this.memberInfo.isStatic()) {
+                if (!super.modifierList.isSelectedIndex(super.staticIndex)) {
+                    super.modifierList.addSelectionInterval(super.staticIndex, super.staticIndex);
+                }
+
+                super.originalModifierIndices.add(super.staticKey);
+            } else {
+                super.modifierList.removeSelectionInterval(super.staticIndex, super.staticIndex);
+            }
+
+            if (this.memberInfo.isFinal()) {
+                if (!super.modifierList.isSelectedIndex(super.finalIndex)) {
+                    super.modifierList.addSelectionInterval(super.finalIndex, super.finalIndex);
+                }
+
+                super.originalModifierIndices.add(super.finalKey);
+            } else {
+                super.modifierList.removeSelectionInterval(super.finalIndex, super.finalIndex);
+            }
+
+            if (this.memberInfo.isSynchronized()) {
+                if (!super.modifierList.isSelectedIndex(super.synchronizedIndex)) {
+                    super.modifierList.addSelectionInterval(super.synchronizedIndex, super.synchronizedIndex);
+                }
+
+                super.originalModifierIndices.add(super.synchronizedKey);
+            } else {
+                super.modifierList.removeSelectionInterval(super.synchronizedIndex, super.synchronizedIndex);
+            }
+
+            if (this.memberInfo.isNative()) {
+                if (!super.modifierList.isSelectedIndex(super.nativeIndex)) {
+                    super.modifierList.addSelectionInterval(super.nativeIndex, super.nativeIndex);
+                }
+
+                super.originalModifierIndices.add(super.nativeKey);
+            } else {
+                super.modifierList.removeSelectionInterval(super.nativeIndex, super.nativeIndex);
+            }
+
+            if (this.memberInfo.isVolatile()) {
+                if (!super.modifierList.isSelectedIndex(super.volatileIndex)) {
+                    super.modifierList.addSelectionInterval(super.volatileIndex, super.volatileIndex);
+                }
+
+                super.originalModifierIndices.add(super.volatileKey);
+            } else {
+                super.modifierList.removeSelectionInterval(super.volatileIndex, super.volatileIndex);
+            }
+
+            if (this.memberInfo.isTransient()) {
+                if (!super.modifierList.isSelectedIndex(super.transientIndex)) {
+                    super.modifierList.addSelectionInterval(super.transientIndex, super.transientIndex);
+                }
+
+                super.originalModifierIndices.add(super.transientKey);
+            } else {
+                super.modifierList.removeSelectionInterval(super.transientIndex, super.transientIndex);
+            }
+        }
+
+        this.disableEditControls();
+        super.modifierSelectionListener.setPreviousSelection(super.modifierList.getSelectedIndices());
+        this.disableButtonsIfUnchanged();
+        SwingUtils.requestFocusOnEdt(super.propertyEditFld);
+    }
+
+    @Override
+    public void initModifierIndices() {
+        super.publicIndex = 0;
+        super.protectedIndex = 1;
+        super.privateIndex = 2;
+        super.packageIndex = 3;
+    }
+
+    public abstract int getRetainedFlagsMask();
+
+    @Override
+    public void populateAccessChoices() {
+        super.accessComboModel.addElement("public");
+        super.accessComboModel.addElement("protected");
+        super.accessComboModel.addElement("private");
+        super.accessComboModel.addElement("package");
+    }
+
+    public abstract void renameMember(Object context) throws ZKMException, IOException;
+
+    @Override
+    public final void disableEditControls() {
+        super.accessComboBox.setEnabled(false);
+        super.modifierList.setEnabled(false);
+        super.propertyEditFld.setEnabled(false);
+    }
+
+    @Override
+    public void applyChanges() throws ZKMException, IOException {
+        String text = null;
+        int accessFlags = -1;
+        String text2 = super.propertyEditFld.getText().trim();
+        if (!text2.equals(super.originalName)) {
+            if (text2.length() > 0) {
+                text = text2;
+            } else {
+                new MessageBoxDialog(super.mainWindow, "Error", "Name cannot be blank");
+            }
+        }
+
+        if (this.isModifierSelectionChanged()) {
+            accessFlags = this.memberInfo.getAccessFlags();
+            accessFlags &= this.getRetainedFlagsMask();
+            int selectedIndex = super.accessComboBox.getSelectedIndex();
+            if (selectedIndex == super.publicIndex) {
+                accessFlags |= 1;
+            } else if (selectedIndex == super.protectedIndex) {
+                accessFlags |= 4;
+            } else if (selectedIndex == super.privateIndex) {
+                accessFlags |= 2;
+            }
+
+            PlatformAwareJList platformAwareJList;
+            if (super.modifierList.isSelectedIndex(super.abstractIndex)) {
+                accessFlags |= 1024;
+                platformAwareJList = super.modifierList;
+            } else {
+                platformAwareJList = super.modifierList;
+            }
+
+            if (platformAwareJList.isSelectedIndex(super.staticIndex)) {
+                accessFlags |= 8;
+                platformAwareJList = super.modifierList;
+            } else {
+                platformAwareJList = super.modifierList;
+            }
+
+            if (platformAwareJList.isSelectedIndex(super.finalIndex)) {
+                accessFlags |= 16;
+            }
+
+            if (super.modifierList.isSelectedIndex(super.synchronizedIndex)) {
+                accessFlags |= 32;
+                platformAwareJList = super.modifierList;
+            } else {
+                platformAwareJList = super.modifierList;
+            }
+
+            if (platformAwareJList.isSelectedIndex(super.nativeIndex)) {
+                accessFlags |= 256;
+            }
+
+            if (super.modifierList.isSelectedIndex(super.volatileIndex)) {
+                accessFlags |= 64;
+            }
+
+            if (super.modifierList.isSelectedIndex(super.transientIndex)) {
+                accessFlags |= 128;
+            }
+        }
+
+        if (text != null) {
+            try {
+                this.renameMember(text2);
+            } catch (DuplicateFieldException duplicateFieldException) {
+                new MessageBoxDialog(super.mainWindow, "Error", duplicateFieldException.getMessage());
+            } catch (InvalidEditException invalidEditException1) {
+                new MessageBoxDialog(super.mainWindow, "Error", invalidEditException1.getMessage());
+            } catch (ClassFileLoadException classFileLoadException) {
+                new MessageBoxDialog(super.mainWindow, "Error", classFileLoadException.getMessage());
+            }
+        }
+
+        if (accessFlags != -1) {
+            try {
+                this.applyAccessFlags(accessFlags);
+            } catch (InvalidEditException invalidEditException) {
+                new MessageBoxDialog(super.mainWindow, "Error", invalidEditException.getMessage());
+            }
+        }
+    }
+
+    public abstract void applyAccessFlags(int value) throws ZKMException, IOException;
+}

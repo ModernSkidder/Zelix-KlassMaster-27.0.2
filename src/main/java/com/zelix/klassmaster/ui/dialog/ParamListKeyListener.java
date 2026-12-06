@@ -1,0 +1,47 @@
+package com.zelix.klassmaster.ui.dialog;
+
+import com.zelix.klassmaster.ui.component.DisableableListItem;
+import com.zelix.klassmaster.util.ZKMUtils;
+
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+
+public class ParamListKeyListener extends KeyAdapter {
+    public final ParameterListDialog parameterListDialog;
+
+    public ParamListKeyListener(ParameterListDialog parameterListDialog1) {
+        this.parameterListDialog = parameterListDialog1;
+    }
+
+    @Override
+    public void keyPressed(KeyEvent keyEvent) {
+        try {
+            Object source = keyEvent.getSource();
+            if (keyEvent.getKeyCode() == -375322261) {
+                if (source == this.parameterListDialog.mainAddBtn) {
+                    this.parameterListDialog.startAddParameter();
+                } else if (source == this.parameterListDialog.mainModifyBtn) {
+                    this.parameterListDialog.modifySelectedParameter();
+                } else if (source == this.parameterListDialog.paramList) {
+                    DisableableListItem disableableListItem = (DisableableListItem) this.parameterListDialog.paramList.getSelectedValue();
+                    if (!disableableListItem.isDisabled()) {
+                        this.parameterListDialog.modifySelectedParameter();
+                    }
+                } else if (source == this.parameterListDialog.mainDeleteBtn) {
+                    this.parameterListDialog.removeSelectedParameter();
+                }
+            } else if (keyEvent.getKeyCode() == 109780396) {
+                if (source == this.parameterListDialog.paramList) {
+                    DisableableListItem disableableListItem1 = (DisableableListItem) this.parameterListDialog.paramList.getSelectedValue();
+                    if (!disableableListItem1.isDisabled()) {
+                        this.parameterListDialog.removeSelectedParameter();
+                    }
+                } else if (source == this.parameterListDialog.mainDeleteBtn) {
+                    this.parameterListDialog.removeSelectedParameter();
+                }
+            }
+        } catch (Throwable throwable) {
+            throw ZKMUtils.<RuntimeException>sneakyThrow(throwable);
+        }
+    }
+}

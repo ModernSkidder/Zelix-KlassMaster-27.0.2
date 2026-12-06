@@ -1,0 +1,109 @@
+package com.zelix.klassmaster.classfile.insn;
+
+import com.zelix.klassmaster.classfile.constpool.ResolvedMethodType;
+
+public class StringConstantValue implements TrackedValue {
+    private static final String NULL_TEXT = "null";
+    public ResolvedMethodType methodType;
+
+    public StringConstantValue(ResolvedMethodType resolvedMethodType) {
+        if (resolvedMethodType == null) {
+            throw new IllegalArgumentException();
+        }
+
+        this.methodType = resolvedMethodType;
+    }
+
+    @Override
+    public String getCombinedValueKey() {
+        return this.getStringValue();
+    }
+
+    @Override
+    public String getNormalizedName() {
+        return this.getStringValue();
+    }
+
+    @Override
+    public int hashCode() {
+        boolean strictMergeDisabled = StackFrameState.isStrictMergeDisabled();
+        ResolvedMethodType resolvedMethodType;
+        if (!strictMergeDisabled) {
+            if (this.methodType == null) {
+                return 0;
+            }
+
+            resolvedMethodType = this.methodType;
+        } else {
+            resolvedMethodType = this.methodType;
+        }
+
+        return resolvedMethodType.hashCode();
+    }
+
+    @Override
+    public boolean isPending() {
+        return false;
+    }
+
+    @Override
+    public boolean isKnown() {
+        return true;
+    }
+
+    @Override
+    public String getStringValue() {
+        return this.methodType != null ? this.methodType.getDescriptor() : null;
+    }
+
+    @Override
+    public boolean equals(Object stringConstantValue) {
+        boolean strictMergeDisabled = StackFrameState.isStrictMergeDisabled();
+        boolean flag = stringConstantValue instanceof StringConstantValue;
+        if (!strictMergeDisabled) {
+            if (flag) {
+                StringConstantValue stringConstantValue1 = (StringConstantValue) stringConstantValue;
+                StringConstantValue stringConstantValue2 = this;
+                if (!strictMergeDisabled) {
+                    if (this.methodType != null) {
+                        ResolvedMethodType resolvedMethodType;
+                        if (!strictMergeDisabled) {
+                            if (stringConstantValue1.methodType == null) {
+                                return false;
+                            }
+
+                            resolvedMethodType = this.methodType;
+                        } else {
+                            resolvedMethodType = stringConstantValue1.methodType;
+                        }
+
+                        return resolvedMethodType.equals(stringConstantValue1.methodType);
+                    }
+
+                    stringConstantValue2 = stringConstantValue1;
+                }
+
+                return stringConstantValue2.methodType == null;
+            }
+
+            flag = false;
+        }
+
+        return flag;
+    }
+
+    @Override
+    public String getDisplayText() {
+        return this.methodType != null ? this.getNormalizedName() : NULL_TEXT;
+    }
+
+    @Override
+    public int getPendingInstructionIndex() {
+        return -1;
+    }
+
+    @Override
+    public boolean isConstant() {
+        return true;
+    }
+}

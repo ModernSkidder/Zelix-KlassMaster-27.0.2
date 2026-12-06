@@ -1,0 +1,236 @@
+package com.zelix.klassmaster.ui.wizard;
+
+import com.zelix.GuiResources;
+import com.zelix.UserPreferences;
+import com.zelix.klassmaster.KlassMaster;
+import com.zelix.klassmaster.exceptions.ZKMException;
+import com.zelix.klassmaster.ui.component.*;
+import com.zelix.klassmaster.ui.dialog.HelperDialogMarker;
+import com.zelix.klassmaster.ui.dialog.MessageBoxDialog;
+import com.zelix.klassmaster.ui.dialog.OwnedFrameDialogBase;
+import com.zelix.klassmaster.util.DialogCallback;
+import com.zelix.klassmaster.util.SystemEnvironmentConstants;
+import com.zelix.klassmaster.util.ZKMUtils;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
+import java.awt.event.KeyListener;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+
+public class BuildHelperScriptDialog extends OwnedFrameDialogBase
+        implements HelperDialogMarker, ActionListener, KeyListener {
+    public static String[] layoutConstraints = new String[]{
+            "layout.minWidth=btnWidth*4+25",
+            "layout.minHeight=250",
+            "mainPnl.top=0",
+            "mainPnl.left=0",
+            "mainPnl.right=container.right",
+            "mainPnl.bottom=container.bottom-btnHeight-10",
+            "btnWidth=max(previousBtn.defaultWidth, saveBtn.defaultWidth, cancelBtn.defaultWidth, helpBtn.defaultWidth)",
+            "btnHeight=max(previousBtn.defaultHeight, saveBtn.defaultHeight, cancelBtn.defaultHeight, helpBtn.defaultHeight)",
+            "previousBtn.top=mainPnl.bottom+5",
+            "previousBtn.centerX=container.width*12/100",
+            "previousBtn.width=btnWidth",
+            "previousBtn.height=btnHeight",
+            "saveBtn.top=previousBtn.top",
+            "saveBtn.centerX=container.width*37/100",
+            "saveBtn.width=btnWidth",
+            "saveBtn.height=btnHeight",
+            "cancelBtn.top=previousBtn.top",
+            "cancelBtn.centerX=container.width*62/100",
+            "cancelBtn.width=btnWidth",
+            "cancelBtn.height=btnHeight",
+            "helpBtn.top=previousBtn.top",
+            "helpBtn.centerX=container.width*87/100",
+            "helpBtn.width=btnWidth",
+            "helpBtn.height=btnHeight"
+    };
+    public static String[] mainPanelConstraints = new String[]{
+            "scriptArea.top=5", "scriptArea.left=5", "scriptArea.right=container.right-5", "scriptArea.bottom=container.bottom-5"
+    };
+    public JButton helpBtn;
+    public String scriptText;
+    public BevelBorderPanel mainPnl;
+    public JTextArea scriptArea;
+    public JButton cancelBtn;
+    public JButton saveBtn;
+    public boolean closedByButton;
+    public JButton previousBtn;
+    public JFrame parentFrame;
+    public UserPreferences userPreferences;
+    public DialogCallback callback;
+
+    public BuildHelperScriptDialog(JFrame jFrame, String text, String text2, UserPreferences userPreferences1,
+            DialogCallback dialogCallback1) {
+        super(jFrame, text, text2);
+        this.parentFrame = jFrame;
+        this.userPreferences = userPreferences1;
+        this.callback = dialogCallback1;
+        this.showCenteredOnOwner();
+        SwingUtils.requestFocusOnEdt(this.saveBtn);
+    }
+
+    @Override
+    public void keyTyped(KeyEvent keyEvent) {}
+
+    @Override
+    public void closeFrame() throws ZKMException, IOException {
+        super.closeFrame();
+        if (!this.closedByButton) {
+            this.callback.onDialogCancelled();
+        }
+    }
+
+    @Override
+    public void buildContents(Object context, Object context2, Object context3, Object context4, Object context5,
+            Object context6) {
+        this.scriptText = (String) context;
+        Container container1 = this.getContentPane();
+        ConstraintLayout constraintLayout1 = new ConstraintLayout(container1);
+        container1.setLayout(constraintLayout1);
+        Dimension dimension = Toolkit.getDefaultToolkit().getScreenSize();
+        int value = dimension.width;
+        int bc = Math.min(600, value);
+        int value2 = dimension.height;
+        this.setSize(bc, Math.min(480, value2));
+        this.previousBtn = new JButton("Previous");
+        this.previousBtn.setToolTipText(GuiResources.getTooltipText("PREVIOUS_SCREEN"));
+        this.saveBtn = new JButton("Save");
+        this.saveBtn.setToolTipText(GuiResources.getTooltipText("SAVE_SCRIPT"));
+        this.cancelBtn = new JButton("Exit");
+        this.cancelBtn.setToolTipText(GuiResources.getTooltipText("CANCEL_DIALOG"));
+        this.helpBtn = new JButton("Help");
+        this.helpBtn.setToolTipText(GuiResources.getTooltipText("SCREEN_HELP"));
+        this.previousBtn.addActionListener(this);
+        this.saveBtn.addActionListener(this);
+        this.cancelBtn.addActionListener(this);
+        this.helpBtn.addActionListener(this);
+        this.previousBtn.addKeyListener(this);
+        this.saveBtn.addKeyListener(this);
+        this.cancelBtn.addKeyListener(this);
+        this.helpBtn.addKeyListener(this);
+        container1.add(this.previousBtn, "previousBtn");
+        container1.add(this.saveBtn, "saveBtn");
+        container1.add(this.cancelBtn, "cancelBtn");
+        container1.add(this.helpBtn, "helpBtn");
+        this.mainPnl = new BevelBorderPanel(true);
+        container1.add(this.mainPnl, "mainPnl");
+        constraintLayout1.setConstraints(layoutConstraints);
+        this.buildMainPanel();
+        this.setIconImage(KlassMaster.getLogoImage(this));
+    }
+
+    public void showHelp() {
+        GuiResources.showHelpTopic("034");
+    }
+
+    public void saveScript() {
+        File parent;
+        if (this.userPreferences.getScriptSaveDirectory() != null) {
+            final File file = new File(this.userPreferences.getScriptSaveDirectory());
+            if (file.exists() && file.isDirectory()) {
+                parent = file;
+            } else {
+                parent = new File(SystemEnvironmentConstants.USER_DIR);
+            }
+        } else {
+            parent = new File(SystemEnvironmentConstants.USER_DIR);
+        }
+        final FileSelector fileSelector = new FileSelector(parent, false, 1, new ZKMFileFilter[]{new TextFileFilter(), new AllFilesFilter()}, true);
+        fileSelector.setSelectedFile(new File(parent, "script.txt"));
+        if (fileSelector.showSaveDialog(this) == 1) {
+            final File selectedFile = fileSelector.getSelectedFile();
+            BufferedWriter bufferedWriter = null;
+            try {
+                bufferedWriter = new BufferedWriter(new FileWriter(selectedFile));
+                bufferedWriter.write(this.scriptText, 0, this.scriptText.length());
+                bufferedWriter.close();
+                final String parent2 = selectedFile.getParent();
+                if (parent2 != null) {
+                    this.userPreferences.setScriptSaveDirectory(parent2);
+                    this.userPreferences.savePreferences();
+                }
+                try {
+                    bufferedWriter.close();
+                } catch (final IOException exception) {}
+            } catch (final IOException exception2) {
+                final MessageBoxDialog messageBoxDialog = new MessageBoxDialog(this, "File Error", "Couldn't save \"" + selectedFile.getAbsolutePath() + "\" : " + exception2.getMessage());
+            } finally {
+                if (bufferedWriter != null) {
+                    try {
+                        bufferedWriter.close();
+                    } catch (final IOException exception3) {}
+                }
+            }
+        }
+    }
+
+    public void goPrevious() throws ZKMException, IOException {
+        this.closedByButton = true;
+        this.closeFrame();
+        this.callback.onDialogResult(2);
+    }
+
+    @Override
+    public void cancelDialog() throws ZKMException, IOException {
+        this.closedByButton = true;
+        this.closeFrame();
+        this.callback.onDialogCancelled();
+    }
+
+    @Override
+    public void actionPerformed(ActionEvent actionEvent) {
+        try {
+            Object source = actionEvent.getSource();
+            if (source == this.previousBtn) {
+                this.goPrevious();
+            } else if (source == this.saveBtn) {
+                this.saveScript();
+            } else if (source == this.cancelBtn) {
+                this.cancelDialog();
+            } else if (source == this.helpBtn) {
+                this.showHelp();
+            }
+        } catch (Throwable throwable) {
+            throw ZKMUtils.<RuntimeException>sneakyThrow(throwable);
+        }
+    }
+
+    @Override
+    public void keyPressed(KeyEvent keyEvent) {
+        try {
+            if (keyEvent.getKeyCode() == 10) {
+                if (keyEvent.getSource() == this.previousBtn) {
+                    this.goPrevious();
+                } else if (keyEvent.getSource() == this.saveBtn) {
+                    this.saveScript();
+                } else if (keyEvent.getSource() == this.cancelBtn) {
+                    this.cancelDialog();
+                } else if (keyEvent.getSource() == this.helpBtn) {
+                    this.showHelp();
+                }
+            }
+        } catch (Throwable throwable) {
+            throw ZKMUtils.<RuntimeException>sneakyThrow(throwable);
+        }
+    }
+
+    public void buildMainPanel() {
+        ConstraintLayout constraintLayout1 = new ConstraintLayout(this.mainPnl);
+        this.mainPnl.setLayout(constraintLayout1);
+        this.scriptArea = new JTextArea(this.scriptText);
+        this.scriptArea.setFont(new Font("Courier", 0, 14));
+        this.scriptArea.setEditable(false);
+        this.mainPnl.add(new ZKMScrollPane(this.scriptArea), "scriptArea");
+        constraintLayout1.setConstraints(mainPanelConstraints);
+    }
+
+    @Override
+    public void keyReleased(KeyEvent keyEvent) {}
+}

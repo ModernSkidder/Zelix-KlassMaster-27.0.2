@@ -1,0 +1,25 @@
+package com.zelix.klassmaster.classfile.attribute;
+
+import com.zelix.klassmaster.classfile.ClassFileComponent;
+import com.zelix.klassmaster.classfile.ClassFileInputStream;
+import com.zelix.klassmaster.classfile.constpool.ConstantUtf8;
+import com.zelix.klassmaster.classfile.constpool.UsedConstantsCollector;
+import com.zelix.klassmaster.util.ListMultimap;
+
+import java.io.IOException;
+
+public class SyntheticAttribute extends Attribute {
+    public SyntheticAttribute(ClassFileComponent classFileComponent, int value, String text,
+            ClassFileInputStream classFileInputStream, ListMultimap listMultimap) throws IOException {
+        super(classFileComponent, value, text, classFileInputStream, listMultimap);
+    }
+
+    public SyntheticAttribute(ConstantUtf8 constantUtf8) {
+        super(null, constantUtf8, 0);
+    }
+
+    @Override
+    public void collectUsedConstants(char character, int value, UsedConstantsCollector usedConstantsCollector, char bc) {
+        usedConstantsCollector.markUsed(this.nameConstant, this, this.getParent());
+    }
+}

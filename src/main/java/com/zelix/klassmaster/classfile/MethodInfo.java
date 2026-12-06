@@ -1,0 +1,1541 @@
+package com.zelix.klassmaster.classfile;
+
+import com.zelix.klassmaster.changelog.ChangeLogMapping;
+import com.zelix.klassmaster.classfile.attribute.*;
+import com.zelix.klassmaster.classfile.constpool.ConstantPool;
+import com.zelix.klassmaster.classfile.constpool.ConstantPoolEntry;
+import com.zelix.klassmaster.classfile.constpool.ConstantUtf8;
+import com.zelix.klassmaster.classfile.hierarchy.*;
+import com.zelix.klassmaster.classfile.insn.*;
+import com.zelix.klassmaster.config.HiddenOptionFlags;
+import com.zelix.klassmaster.config.IgnoreMissingReferencesSpec;
+import com.zelix.klassmaster.config.ObfuscateOptions;
+import com.zelix.klassmaster.config.TrimOptions;
+import com.zelix.klassmaster.exceptions.ZKMException;
+import com.zelix.klassmaster.exceptions.ZKMProcessingException;
+import com.zelix.klassmaster.obfuscator.constants.IntegerEncryptionExclusions;
+import com.zelix.klassmaster.obfuscator.constants.LongEncryptionExclusionHandler;
+import com.zelix.klassmaster.obfuscator.exclude.AbstractExclusionSpec;
+import com.zelix.klassmaster.obfuscator.exclude.NameExclusionSet;
+import com.zelix.klassmaster.obfuscator.flow.OpaquePredicateField;
+import com.zelix.klassmaster.obfuscator.flow.StaticInitCalleeAnalyzer;
+import com.zelix.klassmaster.obfuscator.parameters.*;
+import com.zelix.klassmaster.obfuscator.references.ReferenceObfuscator;
+import com.zelix.klassmaster.obfuscator.rename.MethodNameGeneratorBase;
+import com.zelix.klassmaster.obfuscator.rename.MethodRenamer;
+import com.zelix.klassmaster.obfuscator.string.StringEncryptionExclusionSpec;
+import com.zelix.klassmaster.obfuscator.trim.TrimProcessor;
+import com.zelix.klassmaster.script.ScriptEnvironment;
+import com.zelix.klassmaster.util.*;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.util.*;
+
+public class MethodInfo extends AbstractMethodInfo implements NodeVisitor, MethodChangeListener {
+    static {
+        try {
+            staticInit();
+        } catch (Exception exception) {
+            throw new ExceptionInInitializerError(exception);
+        }
+    }
+
+    public LabelInstruction initializerEndLabel;
+    public AnnotationValueMap zkmAnnotationValues;
+
+    public MethodInfo(ClassFileBase classFileBase, ConstantUtf8 constantUtf8, ConstantUtf8 constantUtf81,
+            Attribute[] attributes1, int value) {
+        super(classFileBase, constantUtf8, constantUtf81, attributes1, value);
+
+        for (int i = 0; i < attributes1.length; i++) {
+            if (attributes1[i] instanceof CodeAttributeBody) {
+                this.codeAttributeIndex_int = i;
+            } else if (attributes1[i] instanceof ExceptionsAttribute) {
+                this.exceptionsAttributeIndex = i;
+            }
+
+            attributes1[i].setParent(this);
+        }
+
+        this.parameterTypes = ConstantPoolEntry.getParameterTypes(this.descriptor);
+    }
+
+    public MethodInfo(ClassFileComponent classFileComponent, ClassFileInputStream classFileInputStream,
+            ListMultimap listMultimap, ListMultimap listMultimap1, ListMultimap listMultimap2,
+            ListMultimap listMultimap3, ListMultimap listMultimap4, ListMultimap listMultimap5,
+            ListMultimap listMultimap6, ListMultimap listMultimap7, PrintWriter printWriter,
+            ThreeKeyMultiMap threeKeyMultiMap) throws ZKMProcessingException, IOException {
+        super(classFileComponent, classFileInputStream, listMultimap, printWriter);
+        this.attributes = new Attribute[this.attributeCount];
+        ListMultimap listMultimap8 = new ListMultimap();
+        CodeAttributeBody codeAttributeBody = null;
+
+        for (int i = 0; i < this.attributes.length; i++) {
+            this.attributes[i] = Attribute.readAttribute(
+                    this,
+                    classFileInputStream,
+                    listMultimap,
+                    listMultimap1,
+                    listMultimap2,
+                    listMultimap3,
+                    listMultimap4,
+                    listMultimap5,
+                    listMultimap6,
+                    listMultimap7,
+                    printWriter,
+                    listMultimap8,
+                    threeKeyMultiMap
+            );
+            if (this.attributes[i] instanceof CodeAttributeBody) {
+                this.codeAttributeIndex_int = i;
+                codeAttributeBody = (CodeAttributeBody) this.attributes[i];
+            } else if (this.attributes[i] instanceof ExceptionsAttribute) {
+                this.exceptionsAttributeIndex = i;
+            }
+
+            if (this.attributes[i] instanceof AnnotationsAttribute
+                    && ((AnnotationsAttribute) this.attributes[i]).findAnnotation("java/lang/invoke/MethodHandle$PolymorphicSignature", false) != null) {
+                throw new ZKMProcessingException(
+                        "Cannot open a class with signature polymorphic methods in this version : '"
+                                + this.getOwnerProgramClass().getLocationName()
+                                + "' : '"
+                                + this.toDisplayString()
+                                + "'"
+                );
+            }
+        }
+
+        if (codeAttributeBody != null) {
+            codeAttributeBody.resolveOffsetLabels(listMultimap8, printWriter);
+        }
+
+        if (this.parameterTypes != null && ConstantPoolEntry.descriptorToJavaType(this.descriptor, true) != null) {
+            this.setValid(true);
+        } else {
+            printWriter.println("ERROR: " + this.getLocationName() + " : " + "Invalid Method Descriptor");
+            this.setValid(false);
+        }
+
+        if (this.isConstructor()) {
+            classFileComponent.addObserver(this);
+        }
+    }
+
+    private static void staticInit() {}
+
+    public void applyIntegerEncryption(List list1, Long long1, LocalVariableIndex localVariableIndex1,
+            IntCounter intCounter, ConstantPool constantPool1, List list2,
+            CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .applyIntegerEncryption(
+                            list1, this.isStaticInitializer(), long1, localVariableIndex1, intCounter, constantPool1, list2, commonSuperTypeResolver1, classHierarchyQuery
+                    );
+        }
+    }
+
+    public int getMaxLocals() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getMaxLocals() : 0;
+    }
+
+    public void setMaxLocals(int maxLocals) throws ZKMProcessingException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).setMaxLocals(maxLocals);
+        }
+    }
+
+    public void insertInstructionsAtStart(List list1, int value, String text) throws ZKMProcessingException {
+        this.insertInstructions(list1, 0, value, 0, text, (List) null);
+    }
+
+    @Override
+    public final void trimAttributes(TrimProcessor trimProcessor1, TrimOptions trimOptions1,
+            ScriptEnvironment scriptEnvironment1, PrintWriter printWriter) throws ZKMException, IOException {
+        super.trimAttributes(trimProcessor1, trimOptions1, scriptEnvironment1, printWriter);
+        if (trimOptions1.e && this.exceptionsAttributeIndex != -1) {
+            for (int i = 0; i < this.attributeCount; i++) {
+                if (this.attributes[i] instanceof TypeAnnotationsAttribute) {
+                    ((TypeAnnotationsAttribute) this.attributes[i]).removeThrowsAnnotations();
+                }
+            }
+
+            ArrayList arrayList = new ArrayList();
+
+            for (Attribute attribute : this.attributes) {
+                if (!(attribute instanceof ExceptionsAttribute)) {
+                    if (attribute instanceof TypeAnnotationsAttribute) {
+                        if (!((TypeAnnotationsAttribute) attribute).isEmpty()) {
+                            arrayList.add(attribute);
+                        }
+                    } else {
+                        arrayList.add(attribute);
+                    }
+                }
+            }
+
+            if (arrayList.size() < this.attributeCount) {
+                this.attributes = ((com.zelix.klassmaster.classfile.attribute.Attribute[]) (arrayList.toArray(new Attribute[arrayList.size()])));
+                this.attributeCount = this.attributes.length;
+                this.onAttributesChanged();
+            }
+        }
+    }
+
+    public void printCode(PrintWriter printWriter) throws ZKMProcessingException {
+        if (this.codeAttributeIndex_int != -1) {
+            CodeAttributeBody codeAttributeBody = (CodeAttributeBody) this.attributes[this.codeAttributeIndex_int];
+            codeAttributeBody.printInstructions(printWriter);
+            codeAttributeBody.printExceptionTable(printWriter);
+        }
+    }
+
+    public int getMaxStack() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getMaxStack() : 0;
+    }
+
+    public void collectSerialPersistentFields(List list1,
+            ClassMemberLookup classMemberLookup1) throws ZKMProcessingException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectSerialPersistentFields(list1, classMemberLookup1);
+        } else {
+            throw new ZKMProcessingException("No Code attribute  found.");
+        }
+    }
+
+    @Override
+    public String toDisplayString() {
+        return this.buildDeclaration(false);
+    }
+
+    @Override
+    public final void updateAttributesAfterFieldRename() {
+        for (int i = 0; i < this.attributes.length; i++) {
+            if (this.attributes[i] instanceof ReferencingAttribute) {
+                ((ReferencingAttribute) this.attributes[i]).applyFieldRenames();
+            } else if (this.attributes[i] instanceof CodeAttributeBody) {
+                ((CodeAttributeBody) this.attributes[i]).updateAttributesAfterFieldRename();
+            }
+        }
+    }
+
+    public void obfuscateParameterNames() {
+        for (int i = 0; i < this.attributes.length; i++) {
+            if (this.attributes[i] instanceof MethodParametersAttribute) {
+                ((MethodParametersAttribute) this.attributes[i]).obfuscateNames();
+            }
+        }
+    }
+
+    public boolean hasLineNumber(int value) {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).hasLineNumber(value) : false;
+    }
+
+    public void changeParameterList(ChangeLogMapping changeLogMapping1,
+            MethodParameterChangeSet methodParameterChangeSet, ParameterListGenerator parameterListGenerator,
+            MethodOverrideAnalyzer methodOverrideAnalyzer, SetMultiMap setMultiMap,
+            ClassHierarchyNode classHierarchyNode, boolean flag, Map map1, Map map2, boolean flag2,
+            Map map3) throws ZKMException, IOException {
+        this.getSignature();
+        ChangedMethodDescriptor changedMethodDescriptor = null;
+        ProgramClass programClass1 = classHierarchyNode.getProgramClass();
+        boolean flag3 = false;
+        if (changeLogMapping1 != null && changeLogMapping1.hasAddedParametersEntry(this)) {
+            flag3 = true;
+            AbstractMethodInfo abstractMethodInfo = methodOverrideAnalyzer.getRootMethod(this);
+            if (changeLogMapping1.hasAddedParameters(abstractMethodInfo)) {
+                AddedParameter[] addedParameters1 = changeLogMapping1.getAddedParameters(abstractMethodInfo);
+                changedMethodDescriptor = new ChangedMethodDescriptor(this.getDescriptor(), addedParameters1);
+                if (!this.isConstructor()) {
+                    String descriptor = changedMethodDescriptor.getDescriptor();
+                    MemberSignatureBase memberSignatureBase = flag2
+                            ? new MethodSignature(this.methodName, descriptor)
+                            : new FieldNameTypeSignature(this.methodName, descriptor);
+                    Set set1 = setMultiMap.getValues(memberSignatureBase);
+                    if (set1 != null && !set1.isEmpty()) {
+                        Iterator iterator = set1.iterator();
+
+                        while (iterator.hasNext()) {
+                            AbstractMethodInfo abstractMethodInfo1 = (AbstractMethodInfo) iterator.next();
+                            if (abstractMethodInfo1.isManufactured()) {
+                                flag3 = false;
+                                changeLogMapping1.removeAddedParameters(abstractMethodInfo);
+                                changeLogMapping1.logWarning(
+                                        "Method '"
+                                                + this.toOriginalDisplayString()
+                                                + "' in class '"
+                                                + this.getOriginalDottedName()
+                                                + "' could not be changed to '"
+                                                + memberSignatureBase
+                                                + "' because of existing method '"
+                                                + abstractMethodInfo1.toOriginalDisplayString()
+                                                + "' in class '"
+                                                + abstractMethodInfo1.getOriginalDottedName()
+                                                + "'. You may need to distribute this application as a whole. (C)"
+                                );
+                            } else {
+                                if (abstractMethodInfo1.isStrictlyPrivate() || abstractMethodInfo1.isStatic()) {
+                                    continue;
+                                }
+
+                                if (!this.isStrictlyPrivate() && !this.isStatic()) {
+                                    AbstractMethodInfo abstractMethodInfo2 = methodOverrideAnalyzer.getRootMethod(abstractMethodInfo1);
+                                    if (abstractMethodInfo != abstractMethodInfo2) {
+                                        flag3 = false;
+                                        changeLogMapping1.removeAddedParameters(abstractMethodInfo);
+                                        changeLogMapping1.logWarning(
+                                                "Method '"
+                                                        + this.toOriginalDisplayString()
+                                                        + "' in class '"
+                                                        + this.getOriginalDottedName()
+                                                        + "' could not be changed to '"
+                                                        + memberSignatureBase
+                                                        + "' because of existing method '"
+                                                        + abstractMethodInfo1.toOriginalDisplayString()
+                                                        + "' in class '"
+                                                        + abstractMethodInfo1.getOriginalDottedName()
+                                                        + "'"
+                                                        + (
+                                                        !abstractMethodInfo1.isRenamed() && !abstractMethodInfo1.isDescriptorChanged()
+                                                                ? ""
+                                                                : " which which has been changed to '" + abstractMethodInfo1.getSignature() + "'"
+                                                )
+                                                        + ". You may need to distribute this application as a whole. (D)"
+                                        );
+                                    }
+                                }
+                            }
+
+                            ClassFileBase classFileBase = programClass1.findInheritedMethodReferrer(abstractMethodInfo1);
+                            if (classFileBase != null) {
+                                flag3 = false;
+                                changeLogMapping1.removeAddedParameters(abstractMethodInfo);
+                                changeLogMapping1.logWarning(
+                                        "Method '"
+                                                + this.toOriginalDisplayString()
+                                                + "' in class '"
+                                                + this.getOriginalDottedName()
+                                                + "' could not be changed to '"
+                                                + memberSignatureBase
+                                                + "' because of symbolic references to method '"
+                                                + abstractMethodInfo1.toOriginalDisplayString()
+                                                + "' in class '"
+                                                + this.getOriginalDottedName()
+                                                + "' that appear in '"
+                                                + classFileBase.getOriginalDottedName()
+                                                + "'. You may need to distribute this application as a whole. (E)"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!flag3) {
+            if (!this.isStatic()) {
+                if (!this.isAbstract() && this.isStrictlyPrivate()) {
+                    changedMethodDescriptor = parameterListGenerator.generateForPrivateMethod(
+                            classHierarchyNode, this, setMultiMap, map1, map2, this.isNameChanged(), flag2
+                    );
+                } else {
+                    changedMethodDescriptor = parameterListGenerator.generateForVirtualMethod(
+                            classHierarchyNode, this, setMultiMap, flag, map1, map2, this.isNameChanged(), flag2
+                    );
+                }
+            } else if (!map3.containsKey(this) && (!this.isPublic() || !this.isStatic() || !this.getSignature().equals(MethodSignature.MAIN_METHOD))) {
+                changedMethodDescriptor = parameterListGenerator.generateForStaticMethod(
+                        classHierarchyNode, this, setMultiMap, map1, map2, this.isNameChanged(), flag2
+                );
+            }
+        }
+
+        MethodSignature methodSignature1 = methodParameterChangeSet.recordChangedDescriptor(this, changedMethodDescriptor);
+        if (changedMethodDescriptor != null && !changedMethodDescriptor.getDescriptor().equals(this.getDescriptor())) {
+            setMultiMap.addValue(flag2 ? methodSignature1 : methodSignature1.getNameTypeSignature(), this);
+            map1.put(methodSignature1, this);
+            map2.put(methodSignature1.getNameTypeSignature(), this);
+            this.setDescriptor(changedMethodDescriptor.getDescriptor());
+            this.setHasChangedParameters();
+        } else {
+            setMultiMap.addValue(methodSignature1, this);
+            map1.put(methodSignature1, this);
+            map2.put(methodSignature1.getNameTypeSignature(), this);
+        }
+    }
+
+    public int getParameterIndexForSlot(int value) {
+        int index = 0;
+        List list1 = ConstantPoolEntry.getParameterTypes(this.descriptor);
+        int bc = list1.size();
+
+        for (int i = 0; i < bc; i++) {
+            if (index == value) {
+                return i;
+            }
+
+            String text = (String) list1.get(i);
+            if (!text.equals("D") && !text.equals("J")) {
+                index++;
+            } else {
+                index += 2;
+            }
+        }
+
+        return -1;
+    }
+
+    public void collectLineNumberEntries(ArrayList arrayList) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectLineNumberEntries(arrayList);
+        }
+    }
+
+    public void analyzeFlow(CommonSuperTypeResolver commonSuperTypeResolver1, ClassHierarchyQuery classHierarchyQuery,
+            ScriptEnvironment scriptEnvironment1) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).analyzeFlow(commonSuperTypeResolver1, classHierarchyQuery, scriptEnvironment1);
+        }
+    }
+
+    public void setExceptionHandlers(ExceptionHandlerSpec[] exceptionHandlerSpecs) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).setExceptionHandlers(exceptionHandlerSpecs);
+        }
+    }
+
+    public void applyParameterChanges(MethodParamChangeNode methodParamChangeNode, Map map1, Map map2, Map map3,
+            Set set1, Map map4, CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery, List list1, ConstantPool constantPool1,
+            MethodOverrideAnalyzer methodOverrideAnalyzer, Set set2) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            boolean flag = set1.contains(this);
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .applyParameterChanges(
+                            methodParamChangeNode,
+                            map1,
+                            map2,
+                            map3,
+                            flag,
+                            map4,
+                            commonSuperTypeResolver1,
+                            classHierarchyQuery,
+                            list1,
+                            constantPool1,
+                            methodOverrideAnalyzer,
+                            set2
+                    );
+        }
+    }
+
+    public boolean hasLocalVariableTable() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).hasLocalVariableTable() : false;
+    }
+
+    public void pruneTypeAnnotationTargets(HashSet hashSet, SetMultiMap setMultiMap) {
+        for (int i = 0; i < this.attributeCount; i++) {
+            if (this.attributes[i] instanceof TypeAnnotationsAttribute) {
+                ((TypeAnnotationsAttribute) this.attributes[i]).removeAnnotationsAtLabels(hashSet, setMultiMap);
+            }
+        }
+    }
+
+    public void applyOpaquePredicateFlow(Set set1, Set set2, OpaquePredicateField opaquePredicateField,
+            OpaquePredicateField opaquePredicateField1, NestedMultiMap nestedMultiMap, ArrayList arrayList,
+            ConstantPool constantPool1, ListMultimap listMultimap, Map map1, ClassMemberLookup classMemberLookup1,
+            CommonSuperTypeResolver commonSuperTypeResolver1, ClassResolver classResolver1,
+            Random random1) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .applyOpaquePredicateFlow(
+                            set1,
+                            set2,
+                            opaquePredicateField,
+                            opaquePredicateField1,
+                            nestedMultiMap,
+                            arrayList,
+                            constantPool1,
+                            listMultimap,
+                            map1,
+                            classMemberLookup1,
+                            commonSuperTypeResolver1,
+                            classResolver1,
+                            random1
+                    );
+        }
+    }
+
+    public void collectCallGraph(SetMultiMap setMultiMap, Set set1) {
+        set1.add(this);
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectCallGraph(setMultiMap, set1);
+        }
+    }
+
+    public LabelInstruction getInitializerEndLabel() {
+        return this.initializerEndLabel;
+    }
+
+    public void setInitializerEndLabel(LabelInstruction labelInstruction) {
+        this.initializerEndLabel = labelInstruction;
+    }
+
+    public int getCallStackOffset() {
+        int index = 0;
+        if (!this.isStatic()) {
+            index++;
+        }
+
+        if (!ConstantPoolEntry.getReturnDescriptor(this.descriptor).equals("V")) {
+            index += -1;
+        }
+
+        return index;
+    }
+
+    public int indexOfInstruction(Instruction instruction1) {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).indexOfInstruction(instruction1) : -1;
+    }
+
+    public boolean removeDeadCode(CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassMemberLookup classMemberLookup1, boolean flag,
+            ScriptEnvironment scriptEnvironment1) throws ZKMException, IOException {
+        boolean flag2 = false;
+        if (this.codeAttributeIndex_int != -1) {
+            flag2 = ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .removeDeadCode(commonSuperTypeResolver1, classMemberLookup1, flag, scriptEnvironment1);
+        }
+
+        return flag2;
+    }
+
+    public boolean hasIntegerConstants() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).hasIntegerConstants() : false;
+    }
+
+    public ConstantPoolEntry getFirstLoadedConstant() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getFirstLoadedConstant() : null;
+    }
+
+    public void collectMethodInvokeOpcodes(HashMap hashMap) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectMethodInvokeOpcodes(hashMap);
+        }
+    }
+
+    public void indexMemberReferences(NestedMultiMap nestedMultiMap, NestedMultiMap nestedMultiMap1,
+            NestedMultiMap nestedMultiMap2, IntegerCache integerCache1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .indexMemberReferences(nestedMultiMap, nestedMultiMap1, nestedMultiMap2, integerCache1);
+        }
+    }
+
+    public void addOpaquePredicateInitialization(OpaquePredicateField opaquePredicateField,
+            NestedMultiMap nestedMultiMap, List list1, CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassMemberLookup classMemberLookup1, StaticInitCalleeAnalyzer staticInitCalleeAnalyzer1,
+            Random random1) throws ZKMException, IOException {
+        ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                .addOpaquePredicateInitialization(
+                        opaquePredicateField, nestedMultiMap, list1, commonSuperTypeResolver1, classMemberLookup1, staticInitCalleeAnalyzer1, random1
+                );
+    }
+
+    public void trimLocalVariableTables(boolean flag, boolean flag2) {
+        if (this.codeAttributeIndex_int != -1) {
+            CodeAttributeBody codeAttributeBody = (CodeAttributeBody) this.attributes[this.codeAttributeIndex_int];
+            if (flag && !this.isPublic() && !this.isProtected()) {
+                codeAttributeBody.removeLocalVariableTables();
+            } else if (flag2) {
+                if (!this.isRenamed()) {
+                    codeAttributeBody.retainParameterLocalVariables();
+                } else {
+                    codeAttributeBody.removeLocalVariableTables();
+                }
+            } else {
+                codeAttributeBody.retainParameterLocalVariables();
+            }
+        }
+    }
+
+    public void removeZkmMethodAnnotation(ScriptEnvironment scriptEnvironment1) {
+        RuntimeInvisibleAnnotationsAttribute runtimeInvisibleAnnotationsAttribute = this.zkmAnnotationValues.getSourceAttribute();
+        ArrayList arrayList = new ArrayList(this.attributeCount);
+
+        for (Attribute attribute : this.attributes) {
+            if (attribute == runtimeInvisibleAnnotationsAttribute) {
+                runtimeInvisibleAnnotationsAttribute.removeAnnotationsOfType("com/zelix/annotation/ZKMMethodLevel", scriptEnvironment1);
+                if (runtimeInvisibleAnnotationsAttribute.getAnnotationCount() > 0) {
+                    arrayList.add(attribute);
+                }
+            } else {
+                arrayList.add(attribute);
+            }
+        }
+
+        if (arrayList.size() < this.attributeCount) {
+            this.attributes = ((com.zelix.klassmaster.classfile.attribute.Attribute[]) (arrayList.toArray(new Attribute[arrayList.size()])));
+            this.attributeCount = this.attributes.length;
+            this.onAttributesChanged();
+        }
+    }
+
+    public void collectExcludedFieldStrings(Set set1, StringEncryptionExclusionSpec stringEncryptionExclusionSpec) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectExcludedFieldStrings(set1, stringEncryptionExclusionSpec);
+        }
+    }
+
+    @Override
+    public void handleObservedChange(ObservableModel observableModel1, Object mutableInt, Object programClass,
+            Object context) throws ZKMException, IOException {
+        if (mutableInt instanceof MutableInt && ((MutableInt) mutableInt).getValue() == 0 && programClass instanceof ProgramClass) {
+            String classSimpleName = ((ProgramClass) programClass).getClassSimpleName();
+            this.setName(classSimpleName);
+        }
+    }
+
+    public void removeMethodParametersAttribute() {
+        ArrayList arrayList = new ArrayList(this.attributes.length);
+
+        for (int i = 0; i < this.attributes.length; i++) {
+            if (!(this.attributes[i] instanceof MethodParametersAttribute)) {
+                arrayList.add(this.attributes[i]);
+            }
+        }
+
+        if (arrayList.size() < this.attributes.length) {
+            Attribute[] attributes1 = new Attribute[arrayList.size()];
+            this.attributes = ((com.zelix.klassmaster.classfile.attribute.Attribute[]) (arrayList.toArray(attributes1)));
+            this.attributeCount = this.attributes.length;
+            this.onAttributesChanged();
+        }
+    }
+
+    @Override
+    public void collectCodeTypeReferences(Set set1, Set set2, Set set3, Set set4) throws ZKMProcessingException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectReferencedClasses(set1, set2, set3, set4);
+        }
+
+        if (this.exceptionsAttributeIndex != -1) {
+            Enumeration enumeration = ((ExceptionsAttribute) this.attributes[this.exceptionsAttributeIndex]).getExceptionClassNames();
+
+            while (enumeration.hasMoreElements()) {
+                ClassFileBase classFileBase = ClassHierarchyNode.findClassFile((String) enumeration.nextElement());
+                if (classFileBase != null) {
+                    if (classFileBase.isMultiRelease()) {
+                        set2.addAll(classFileBase.getAllVersions());
+                    } else {
+                        set2.add(classFileBase);
+                    }
+                }
+            }
+        }
+    }
+
+    public int obfuscateFlow(ListMultimap listMultimap, CommonSuperTypeResolver commonSuperTypeResolver1,
+            ScriptEnvironment scriptEnvironment1, ClassHierarchyQuery classHierarchyQuery, int value, boolean flag,
+            boolean flag2, Map map1, boolean flag3, Random random1) throws ZKMException, IOException {
+        int value2 = value;
+        if (this.codeAttributeIndex_int != -1) {
+            if (this.zkmAnnotationValues != null && this.zkmAnnotationValues.hasValue("obfuscateFlow")) {
+                String value3 = this.zkmAnnotationValues.getValue("obfuscateFlow");
+                int bc = ObfuscateOptions.parseFlowLevel(value3);
+                if (value2 != bc) {
+                    String flowLevelName = ObfuscateOptions.getFlowLevelName(value2);
+                    value2 = bc;
+                    if (scriptEnvironment1.isVerbose()) {
+                        scriptEnvironment1.getLogWriter()
+                                .println(
+                                        "Overriding "
+                                                + (flag3 ? "Method Parameter Changing's " : "")
+                                                + "Flow Obfuscation setting in method '"
+                                                + AbstractExclusionSpec.formatMethod(this, true, classHierarchyQuery)
+                                                + "' in class '"
+                                                + AbstractExclusionSpec.formatClass(this.getOwnerProgramClass(), classHierarchyQuery, true)
+                                                + "' : '"
+                                                + flowLevelName
+                                                + "' changed to '"
+                                                + value3
+                                                + "'"
+                                );
+                    }
+                }
+            }
+
+            if (value2 != 0) {
+                return ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                        .obfuscateFlow(listMultimap, commonSuperTypeResolver1, scriptEnvironment1, classHierarchyQuery, value2, flag, flag2, map1, random1);
+            }
+        }
+
+        return 0;
+    }
+
+    public void applyStringEncryption(List list1, Map map1, ListMultimap listMultimap, Long long1,
+            LocalVariableIndex localVariableIndex1, IntCounter intCounter, ConstantPool constantPool1, List list2,
+            CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .applyStringEncryption(
+                            list1,
+                            this.isStaticInitializer(),
+                            map1,
+                            listMultimap,
+                            long1,
+                            localVariableIndex1,
+                            intCounter,
+                            constantPool1,
+                            list2,
+                            commonSuperTypeResolver1,
+                            classHierarchyQuery
+                    );
+        }
+    }
+
+    public void setCodeModified() {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).setCodeModified();
+        }
+    }
+
+    public void updateLocalVariableTypes(ConstantPool constantPool1, ArrayList arrayList,
+            CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            CodeAttributeBody codeAttributeBody = (CodeAttributeBody) this.attributes[this.codeAttributeIndex_int];
+            this.getArgumentSlotCount();
+            ClassHierarchyQuery classHierarchyQuery1 = classHierarchyQuery;
+            CommonSuperTypeResolver commonSuperTypeResolver2 = commonSuperTypeResolver1;
+            ArrayList arrayList1 = arrayList;
+            ConstantPool constantPool2 = constantPool1;
+            codeAttributeBody.updateLocalVariableTypes(constantPool2, arrayList1, commonSuperTypeResolver2, classHierarchyQuery1);
+        }
+    }
+
+    public void expandStringConcatInvokes(BootstrapMethodIndex bootstrapMethodIndex1, ConstantPool constantPool1,
+            Map map1, ListMultimap listMultimap, List list1, CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .expandStringConcatInvokes(bootstrapMethodIndex1, constantPool1, map1, listMultimap, list1, commonSuperTypeResolver1, classHierarchyQuery);
+        }
+    }
+
+    public void removeGenericSignatures(int value) {
+        if (value == 1) {
+            ArrayList arrayList = new ArrayList(this.attributes.length);
+
+            for (int i = 0; i < this.attributes.length; i++) {
+                if (!(this.attributes[i] instanceof SignatureAttribute) && !(this.attributes[i] instanceof BridgeAttribute)) {
+                    if (this.attributes[i] instanceof TypeAnnotationsAttribute) {
+                        TypeAnnotationsAttribute typeAnnotationsAttribute = (TypeAnnotationsAttribute) this.attributes[i];
+                        typeAnnotationsAttribute.removeSignatureDependentAnnotations();
+                        if (!typeAnnotationsAttribute.isEmpty()) {
+                            arrayList.add(this.attributes[i]);
+                        }
+                    } else {
+                        if (this.attributes[i] instanceof CodeAttributeBody) {
+                            ((CodeAttributeBody) this.attributes[i]).removeLocalVariableTypeTable();
+                        }
+
+                        arrayList.add(this.attributes[i]);
+                    }
+                }
+            }
+
+            if (arrayList.size() < this.attributes.length) {
+                Attribute[] attributes1 = new Attribute[arrayList.size()];
+                this.attributes = ((com.zelix.klassmaster.classfile.attribute.Attribute[]) (arrayList.toArray(attributes1)));
+                this.attributeCount = this.attributes.length;
+                this.onAttributesChanged();
+            }
+
+            if (this.isBridge()) {
+                this.setBridge();
+                if (this.isSynthetic()) {
+                    this.setSynthetic();
+                }
+            }
+
+            if (this.isVarargs()) {
+                this.setVarargs();
+            }
+        }
+    }
+
+    public int getShortestPathLength() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getShortestPathLength() : -1;
+    }
+
+    public void applyLongEncryption(List list1, Long long1, LocalVariableIndex localVariableIndex1,
+            IntCounter intCounter, ConstantPool constantPool1, List list2,
+            CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .applyLongEncryption(
+                            list1, this.isStaticInitializer(), long1, localVariableIndex1, intCounter, constantPool1, list2, commonSuperTypeResolver1, classHierarchyQuery
+                    );
+        }
+    }
+
+    public CodeAttributeBody getCodeAttribute() {
+        return this.codeAttributeIndex_int != -1 ? (CodeAttributeBody) this.attributes[this.codeAttributeIndex_int] : null;
+    }
+
+    @Override
+    public void visitOtherAttribute() {}
+
+    public void collectEncryptableIntegers(MultiMapTable multiMapTable, Set set1,
+            IntegerEncryptionExclusions integerEncryptionExclusions, boolean flag, List list1,
+            ConstantPool constantPool1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .collectEncryptableIntegers(multiMapTable, this, set1, integerEncryptionExclusions, flag, list1, constantPool1);
+        }
+    }
+
+    public void collectReferencedProgramClasses(Set set1, Set set2, Set set3, Set set4) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectReferencedProgramClasses(set1, set2, set3, set4);
+        }
+
+        if (this.exceptionsAttributeIndex != -1) {
+            ProgramClass programClass1 = this.getOwnerProgramClass();
+            Enumeration enumeration = ((ExceptionsAttribute) this.attributes[this.exceptionsAttributeIndex]).getExceptionClassNames();
+
+            while (enumeration.hasMoreElements()) {
+                ProgramClass programClass2 = ClassHierarchyNode.findProgramClass((String) enumeration.nextElement());
+                if (programClass2 != null) {
+                    if (programClass1.isVersionedVariant() && programClass2.hasVersionedVariants()) {
+                        programClass2 = (ProgramClass) programClass2.selectVersionForRelease(programClass1.getReleaseVersion());
+                    }
+
+                    set2.add(programClass2);
+                }
+            }
+        }
+    }
+
+    public void collectEncryptableLongs(MultiMapTable multiMapTable, Set set1,
+            LongEncryptionExclusionHandler longEncryptionExclusionHandler, List list1, ConstantPool constantPool1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .collectEncryptableLongs(multiMapTable, this, set1, longEncryptionExclusionHandler, list1, constantPool1);
+        }
+    }
+
+    public void removeLocalVariableTables() {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).removeLocalVariableTables();
+        }
+    }
+
+    public void removeStackMaps() {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).removeStackMapAttributes();
+        }
+    }
+
+    public void removeLineNumberTable() {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).removeLineNumberTable();
+        }
+    }
+
+    public String getThrowsClause() {
+        if (this.exceptionsAttributeIndex == -1) {
+            return "";
+        }
+
+        StringBuilder stringBuilder = new StringBuilder();
+        ExceptionsAttribute exceptionsAttribute = (ExceptionsAttribute) this.attributes[this.exceptionsAttributeIndex];
+        stringBuilder.append(" throws ");
+        if (exceptionsAttribute.getExceptionCount() > 0) {
+            for (int i = 0; i < exceptionsAttribute.getExceptionCount(); i++) {
+                stringBuilder.append(exceptionsAttribute.getExceptionClass(i).getDottedClassName());
+                if (i < exceptionsAttribute.getExceptionCount() - 1) {
+                    stringBuilder.append(", ");
+                }
+            }
+        }
+
+        return stringBuilder.toString();
+    }
+
+    public boolean hasConditionalBranches() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).hasConditionalBranches() : false;
+    }
+
+    public ListMultimap analyzeReflectionCalls(Map map1, ClasspathClassLoader classpathClassLoader1,
+            NestedMultiMap nestedMultiMap, NestedMultiMap nestedMultiMap1, NestedMultiMap nestedMultiMap2,
+            CommonSuperTypeResolver commonSuperTypeResolver1, Map map2, Map map3, Map map4, Map map5,
+            ClassMemberLookup classMemberLookup1, Map map6, TwoKeyMap twoKeyMap, ListMultimap listMultimap,
+            TwoKeyMap twoKeyMap1, TwoKeyMap twoKeyMap2, TwoKeyMap twoKeyMap3, Set set1, ListMultimap listMultimap1,
+            List list1, boolean flag) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ArrayList arrayList = new ArrayList();
+            ListMultimap listMultimap2 = ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .analyzeReflectionCalls(
+                            map1,
+                            classpathClassLoader1,
+                            nestedMultiMap,
+                            nestedMultiMap1,
+                            nestedMultiMap2,
+                            commonSuperTypeResolver1,
+                            map2,
+                            map3,
+                            map4,
+                            map5,
+                            classMemberLookup1,
+                            map6,
+                            twoKeyMap,
+                            listMultimap,
+                            twoKeyMap1,
+                            twoKeyMap2,
+                            twoKeyMap3,
+                            set1,
+                            arrayList,
+                            list1,
+                            flag
+                    );
+            if (arrayList.size() > 0) {
+                listMultimap1.putValues(this, arrayList);
+            }
+
+            return listMultimap2;
+        }
+        return null;
+    }
+
+    public void applyParameterObfuscation(List list1, Map map1, ConstantPool constantPool1, List list2,
+            LocalVariableIndex localVariableIndex1, ClassMemberLookup classMemberLookup1, ClassResolver classResolver1,
+            boolean flag) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .applyParameterObfuscation(list1, map1, constantPool1, list2, localVariableIndex1, classMemberLookup1, classResolver1, flag);
+        }
+    }
+
+    public LocalVariableList getLocalVariableList() {
+        LocalVariableList localVariableList1 = null;
+        if (this.codeAttributeIndex_int != -1) {
+            localVariableList1 = ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getBytecode().getLocalVariableList();
+        }
+
+        return localVariableList1;
+    }
+
+    public void collectExcludedFieldLongs(Set set1, LongEncryptionExclusionHandler longEncryptionExclusionHandler) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectExcludedFieldLongs(set1, longEncryptionExclusionHandler);
+        }
+    }
+
+    public ProgramClass getOwnerProgramClass() {
+        return (ProgramClass) this.getParent();
+    }
+
+    @Override
+    public final void trimAttribute(Object trimProcessor, Object trimOptions, Object attribute2,
+            Object scriptEnvironment, Object printWriter2) throws IOException {
+        TrimOptions trimOptions1 = (TrimOptions) trimOptions;
+        ScriptEnvironment scriptEnvironment1 = (ScriptEnvironment) scriptEnvironment;
+        TrimProcessor trimProcessor1 = (TrimProcessor) trimProcessor;
+        Attribute attribute = (Attribute) attribute2;
+        PrintWriter printWriter = (PrintWriter) printWriter2;
+        if (attribute instanceof CodeAttributeBody) {
+            ((CodeAttributeBody) attribute).trimAttributes(trimProcessor1, trimOptions1, scriptEnvironment1, printWriter);
+        }
+    }
+
+    public int getCodeSize() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getCodeSize() : 0;
+    }
+
+    @Override
+    public boolean isProgramMember() {
+        return true;
+    }
+
+    public boolean hasStringConstants() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).hasStringConstants() : false;
+    }
+
+    public void rebuildStackMap(CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery, ConstantPool constantPool1,
+            List list1) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).rebuildStackMap(commonSuperTypeResolver1, classHierarchyQuery, constantPool1, list1);
+        }
+    }
+
+    public boolean collectTypeAnnotationTargets(SetMultiMap setMultiMap) {
+        boolean flag = false;
+
+        for (int i = 0; i < this.attributeCount; i++) {
+            if (this.attributes[i] instanceof TypeAnnotationsAttribute) {
+                ((TypeAnnotationsAttribute) this.attributes[i]).registerLabelTargets(setMultiMap);
+                flag = true;
+            }
+        }
+
+        return flag;
+    }
+
+    public final void updateAttributesAfterMethodRename(ScriptEnvironment scriptEnvironment1, boolean flag) {
+        for (int i = 0; i < this.attributes.length; i++) {
+            if (this.attributes[i] instanceof ReferencingAttribute) {
+                ((ReferencingAttribute) this.attributes[i]).applyMethodRenames();
+            } else if (this.attributes[i] instanceof CodeAttributeBody) {
+                ((CodeAttributeBody) this.attributes[i]).updateAttributesAfterMethodRename();
+            }
+        }
+
+        if (flag && (this.hasChangedParameters() || this.isNameChanged())) {
+            ArrayList arrayList = new ArrayList();
+
+            for (int i = 0; i < this.attributes.length; i++) {
+                if (this.attributes[i] instanceof SignatureAttribute) {
+                    if (scriptEnvironment1.isVerbose()) {
+                        scriptEnvironment1.logMessage(
+                                "Generic signature information removed from method '"
+                                        + this.toOriginalDisplayString()
+                                        + "' in class '"
+                                        + this.getOwnerProgramClass().getOriginalClassName()
+                                        + "' because its parameter list has been changed or obfuscated."
+                        );
+                    }
+                } else {
+                    arrayList.add(this.attributes[i]);
+                }
+            }
+
+            if (arrayList.size() < this.attributeCount) {
+                this.attributes = ((com.zelix.klassmaster.classfile.attribute.Attribute[]) (arrayList.toArray(new Attribute[arrayList.size()])));
+                this.attributeCount = this.attributes.length;
+                this.onAttributesChanged();
+            }
+        }
+    }
+
+    public void collectLongConstants(Set set1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectLongConstants(set1);
+        }
+    }
+
+    public void collectObfuscatableReferences(TwoKeySetMultiMap twoKeySetMultiMap,
+            ReferenceObfuscator referenceObfuscator, CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .collectObfuscatableReferences(twoKeySetMultiMap, referenceObfuscator, commonSuperTypeResolver1, classHierarchyQuery);
+        }
+    }
+
+    public boolean hasLongConstants() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).hasLongConstants() : false;
+    }
+
+    public void collectEncryptableStrings(MultiMapTable multiMapTable, Set set1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectEncryptableStrings(multiMapTable, this, set1);
+        }
+    }
+
+    public void collectStringConstants(Set set1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectStringConstants(set1);
+        }
+    }
+
+    public void rebuildStackMapTable(CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery, ConstantPool constantPool1,
+            ArrayList arrayList) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .rebuildStackMapTable(commonSuperTypeResolver1, classHierarchyQuery, constantPool1, arrayList);
+        }
+    }
+
+    @Override
+    public final void resolveAttributeReferences(ClassResolver classResolver1,
+            IgnoreMissingReferencesSpec ignoreMissingReferencesSpec1,
+            ScriptEnvironment scriptEnvironment1) throws ZKMException, IOException {
+        for (int i = 0; i < this.attributes.length; i++) {
+            if (this.attributes[i] instanceof ReferencingAttribute) {
+                ((ReferencingAttribute) this.attributes[i]).resolveReferences(classResolver1, ignoreMissingReferencesSpec1, scriptEnvironment1);
+            } else if (this.attributes[i] instanceof CodeAttributeBody) {
+                ((CodeAttributeBody) this.attributes[i]).resolveAttributeReferences(classResolver1, ignoreMissingReferencesSpec1, scriptEnvironment1);
+            }
+        }
+    }
+
+    public void trimMethodParametersAttribute(boolean flag, boolean flag2) {
+        for (int i = 0; i < this.attributes.length; i++) {
+            if (this.attributes[i] instanceof MethodParametersAttribute) {
+                if (flag && !this.isPublic() && !this.isProtected()) {
+                    this.removeMethodParametersAttribute();
+                } else if (flag2 && this.isRenamed()) {
+                    this.removeMethodParametersAttribute();
+                }
+            }
+        }
+    }
+
+    public int[] insertInstructions(List list1, int value, int value2, int bc, String text,
+            List list2) throws ZKMProcessingException {
+        return this.codeAttributeIndex_int != -1
+                ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).insertInstructions(list1, value, value2, bc, text, list2)
+                : null;
+    }
+
+    public void setZkmAnnotationValues(AnnotationValueMap annotationValueMap) {
+        this.zkmAnnotationValues = annotationValueMap;
+        this.getOwnerProgramClass().markHasZkmMethodAnnotations();
+    }
+
+    public void renameMethod(NameExclusionSet nameExclusionSet, ChangeLogMapping changeLogMapping1,
+            MethodRenamer methodRenamer1, MethodOverrideAnalyzer methodOverrideAnalyzer,
+            MethodNameGeneratorBase methodNameGeneratorBase, Map map1, ListMultimap listMultimap,
+            ClassHierarchyNode classHierarchyNode, String text, boolean flag, int value, Map map2, Map map3, Map map4,
+            DisableableMap disableableMap, DisableableMap disableableMap1, Set set1, boolean flag2,
+            Map map5) throws ZKMException, IOException {
+        if (!this.isConstructor() && !this.isStaticInitializer()) {
+            String name = null;
+            ProgramClass programClass1 = classHierarchyNode.getProgramClass();
+            MethodSignature methodSignature1 = this.getSignature();
+            if (!nameExclusionSet.isMethodExcluded(this)) {
+                AbstractMethodInfo abstractMethodInfo = methodOverrideAnalyzer.findRootMethod(this);
+                String className;
+                if (abstractMethodInfo != null) {
+                    className = abstractMethodInfo.getClassName();
+                } else {
+                    className = text;
+                }
+
+                boolean flag3 = false;
+                if (changeLogMapping1 != null && changeLogMapping1.hasMethodMapping(className, methodSignature1)) {
+                    flag3 = true;
+                    name = changeLogMapping1.lookupNewMethodName(className, methodSignature1);
+                    if (name != null) {
+                        if (changeLogMapping1.isParameterObfuscatedMethod(
+                                abstractMethodInfo != null && abstractMethodInfo.isProgramMember() ? (MethodInfo) abstractMethodInfo : this
+                        )) {
+                            if (methodNameGeneratorBase.hasParameterExclusion(this)) {
+                                this.setNameChanged(true);
+                            } else {
+                                String text2 = AbstractExclusionSpec.formatClassWithModifiers(programClass1, nameExclusionSet);
+                                changeLogMapping1.logWarning(
+                                        "Method '"
+                                                + this.buildDeclaration(false)
+                                                + "' in class '"
+                                                + text2
+                                                + "' could not be parameter obfuscated as specified. You may need to distribute this application as a whole. (F)"
+                                );
+                            }
+                        }
+
+                        MemberSignatureBase memberSignatureBase;
+                        AbstractMethodInfo abstractMethodInfo1;
+                        if (flag2) {
+                            memberSignatureBase = new MethodSignature(name, this.getDescriptor());
+                            abstractMethodInfo1 = (AbstractMethodInfo) map1.get(memberSignatureBase);
+                        } else {
+                            memberSignatureBase = new FieldNameTypeSignature(name, this.getDescriptor());
+                            abstractMethodInfo1 = (AbstractMethodInfo) map3.get(memberSignatureBase);
+                        }
+
+                        if (abstractMethodInfo1 != null && methodSignature1.equals(abstractMethodInfo1.getSignature())) {
+                            ClassFileBase classFileBase = programClass1.findInheritedMethodReferrer(abstractMethodInfo1);
+                            if (classFileBase != null) {
+                                flag3 = false;
+                                String originalMemberName = methodRenamer1.getOriginalMemberName(abstractMethodInfo1.getClassName(), memberSignatureBase);
+                                String text3 = AbstractExclusionSpec.formatClassWithModifiers(programClass1, nameExclusionSet);
+                                String text4 = AbstractExclusionSpec.formatClassWithModifiers(classFileBase, nameExclusionSet);
+                                String text5 = AbstractExclusionSpec.formatClassWithModifiers(abstractMethodInfo1.getOwningClass(), nameExclusionSet);
+                                String className2;
+                                if (abstractMethodInfo != null) {
+                                    className2 = abstractMethodInfo.getOwningClass().getClassName();
+                                } else {
+                                    className2 = this.getClassName();
+                                }
+
+                                changeLogMapping1.removeMethodMapping(className2, methodSignature1);
+                                changeLogMapping1.logWarning(
+                                        "Method '"
+                                                + this.buildDeclaration(false)
+                                                + "' in class '"
+                                                + text3
+                                                + "' could not be renamed to '"
+                                                + name
+                                                + "' because symbolic references to method '"
+                                                + text5
+                                                + "."
+                                                + originalMemberName
+                                                + "' appear as '"
+                                                + text4
+                                                + "."
+                                                + name
+                                                + "'. You may need to distribute this application as a whole. (B)"
+                                );
+                            }
+                        }
+                    }
+                }
+
+                if (!flag3) {
+                    if (this.isSynthetic()
+                            && (value == 0 || value == 2 && !programClass1.isRenamed() && !this.isDescriptorChanged())
+                            && this.methodName.startsWith("access$")
+                            && NumericStringUtil.isInteger(this.methodName.substring("access$".length()))) {
+                        map2.put(this.getSignature(), this);
+                        map4.put(this.getNameTypeSignature(), this);
+                        DisableableMap disableableMap2;
+                        String sourceName;
+                        if (flag) {
+                            disableableMap.put(this.getSourceName(), this);
+                            disableableMap2 = disableableMap1;
+                            sourceName = this.getSourceName();
+                        } else {
+                            disableableMap2 = disableableMap1;
+                            sourceName = this.getSourceName();
+                        }
+
+                        disableableMap2.put(sourceName, this);
+                    } else {
+                        boolean parameterExclusion = methodNameGeneratorBase.hasParameterExclusion(this);
+                        if (!this.isStatic()) {
+                            if (!this.isAbstract() && this.isStrictlyPrivate()) {
+                                name = methodNameGeneratorBase.assignNewNameForNode(
+                                        classHierarchyNode, this, map1, map2, map3, map4, disableableMap, disableableMap1, set1, flag2, parameterExclusion
+                                );
+                            } else {
+                                name = methodNameGeneratorBase.resolveNewMethodName(
+                                        classHierarchyNode, this, map1, flag, map2, map3, map4, disableableMap, disableableMap1, set1, flag2, parameterExclusion
+                                );
+                            }
+                        } else {
+                            label102:
+                            if (!map5.containsKey(this)) {
+                                boolean flag4;
+                                if (this.isPublic()) {
+                                    if (this.isStatic()) {
+                                        if (this.getSignature().equals(MethodSignature.MAIN_METHOD)) {
+                                            break label102;
+                                        }
+
+                                        flag4 = HiddenOptionFlags.ALLOW_RENAME_MAIN;
+                                    } else {
+                                        flag4 = HiddenOptionFlags.ALLOW_RENAME_MAIN;
+                                    }
+                                } else {
+                                    flag4 = HiddenOptionFlags.ALLOW_RENAME_MAIN;
+                                }
+
+                                if (!flag4) {
+                                    name = methodNameGeneratorBase.assignMethodName(
+                                            classHierarchyNode, this, map1, listMultimap, flag, map2, map3, map4, disableableMap, disableableMap1, set1, flag2, parameterExclusion
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ObservableHolder observableHolder = new ObservableHolder();
+            MethodSignature methodSignature2 = methodRenamer1.recordMethodName(this, name, observableHolder);
+            if (name != null && !name.equals(this.getJvmName())) {
+                map1.put(methodSignature2, this);
+                map2.put(methodSignature2, this);
+                map3.put(methodSignature2.getNameTypeSignature(), this);
+                map4.put(methodSignature2.getNameTypeSignature(), this);
+                disableableMap1.put(methodSignature2.getName(), this);
+                if (flag) {
+                    disableableMap.put(methodSignature2.getName(), this);
+                }
+
+                if (!observableHolder.isValueNull()) {
+                    MethodSignature methodSignature3 = (MethodSignature) observableHolder.getValue();
+                    map1.put(methodSignature3, this);
+                    map2.put(methodSignature3, this);
+                    map3.put(methodSignature3.getNameTypeSignature(), this);
+                    map4.put(methodSignature3.getNameTypeSignature(), this);
+                }
+
+                this.setName(name);
+            } else {
+                map1.put(methodSignature1, this);
+                map2.put(methodSignature1, this);
+                map3.put(methodSignature1.getNameTypeSignature(), this);
+                map4.put(methodSignature1.getNameTypeSignature(), this);
+                DisableableMap disableableMap3;
+                String sourceName2;
+                if (flag) {
+                    disableableMap.put(methodSignature2.getName(), this);
+                    disableableMap3 = disableableMap1;
+                    sourceName2 = this.getSourceName();
+                } else {
+                    disableableMap3 = disableableMap1;
+                    sourceName2 = this.getSourceName();
+                }
+
+                disableableMap3.put(sourceName2, this);
+            }
+        }
+    }
+
+    public void obfuscateLocalVariableNames() {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).obfuscateLocalVariableNames();
+        }
+    }
+
+    public boolean storesToField(FieldInfo fieldInfo) {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).storesToField(fieldInfo) : false;
+    }
+
+    public boolean hasMethodParametersAttribute() {
+        for (int i = 0; i < this.attributeCount; i++) {
+            if (this.attributes[i] instanceof MethodParametersAttribute) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public void applyCodeInsertion(CodeInsertion codeInsertion, int value, int value2) throws ZKMProcessingException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).applyCodeInsertion(codeInsertion, value, value2);
+        }
+    }
+
+    public void collectIntegerConstants(Set set1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectIntegerConstants(set1);
+        }
+    }
+
+    public void collectMethodCallSites(ListMultimap listMultimap) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectMethodCallSites(listMultimap);
+        }
+    }
+
+    @Override
+    public void onAttributesChanged() {
+        this.codeAttributeIndex_int = -1;
+        this.exceptionsAttributeIndex = -1;
+
+        for (int i = 0; i < this.attributes.length; i++) {
+            if (this.attributes[i] instanceof CodeAttributeBody) {
+                this.codeAttributeIndex_int = i;
+            } else if (this.attributes[i] instanceof ExceptionsAttribute) {
+                this.exceptionsAttributeIndex = i;
+            }
+        }
+    }
+
+    @Override
+    public String formatDeclaration() throws ZKMProcessingException, IOException {
+        StringBuffer stringBuffer = new StringBuffer();
+        Enumeration enumeration = this.enumerateAnnotationTypes();
+
+        while (enumeration.hasMoreElements()) {
+            stringBuffer.append("   ");
+            stringBuffer.append('@');
+            stringBuffer.append(ZKMUtils.slashesToDots((String) enumeration.nextElement()));
+            stringBuffer.append(HiddenOptionFlags.LINE_SEPARATOR);
+        }
+
+        stringBuffer.append("   ");
+        Map map1 = null;
+        if (this.codeAttributeIndex_int != -1) {
+            CodeAttributeBody codeAttributeBody = (CodeAttributeBody) this.attributes[this.codeAttributeIndex_int];
+            map1 = codeAttributeBody.getLocalVariableNameMap();
+        }
+
+        stringBuffer.append(this.buildDeclarationWithParamNames(map1));
+        stringBuffer.append(this.getThrowsClause());
+        stringBuffer.append(" {");
+        stringBuffer.append(HiddenOptionFlags.LINE_SEPARATOR);
+        int maxLocals = this.getMaxLocals();
+
+        for (int i = this.getArgumentSlotCount(); i < maxLocals; i++) {
+            stringBuffer.append("      " + "int local" + i + ";");
+            stringBuffer.append(HiddenOptionFlags.LINE_SEPARATOR);
+        }
+
+        stringBuffer.append(HiddenOptionFlags.LINE_SEPARATOR);
+        StringWriter stringWriter = new StringWriter();
+        PrintWriter printWriter = new PrintWriter(stringWriter);
+        this.printCode(printWriter);
+        stringBuffer.append(stringWriter.toString());
+        stringBuffer.append("}");
+        return stringBuffer.toString();
+    }
+
+    public void insertMethodKeyInitialization(MethodParamChangeNode methodParamChangeNode, Long long1,
+            ObservableHolder observableHolder, List list1, ConstantPool constantPool1, String text,
+            int value) throws ZKMException, IOException {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .insertMethodKeyInitialization(methodParamChangeNode, long1, observableHolder, list1, constantPool1, text, value);
+        }
+    }
+
+    public void collectExcludedFieldIntegers(Set set1, IntegerEncryptionExclusions integerEncryptionExclusions) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectExcludedFieldIntegers(set1, integerEncryptionExclusions);
+        }
+    }
+
+    public boolean analyzeExceptionObfuscation(CommonSuperTypeResolver commonSuperTypeResolver1,
+            ClassHierarchyQuery classHierarchyQuery, List list1, List list2, List list3, PairValueMap pairValueMap,
+            boolean flag, boolean flag2, IgnoreMissingReferencesSpec ignoreMissingReferencesSpec1,
+            ScriptEnvironment scriptEnvironment1) throws ZKMException, IOException {
+        boolean flag3 = flag;
+        boolean flag4 = false;
+        ArrayList arrayList = null;
+        if (this.codeAttributeIndex_int != -1) {
+            if (this.zkmAnnotationValues != null && this.zkmAnnotationValues.hasValue("exceptionObfuscation")) {
+                String value = this.zkmAnnotationValues.getValue("exceptionObfuscation");
+                int value2 = ObfuscateOptions.parseExceptionLevel(value);
+                if (value2 != (flag3 ? 2 : 1)) {
+                    String exceptionLevelName = ObfuscateOptions.getExceptionLevelName(flag3 ? 2 : 1);
+                    if (scriptEnvironment1.isVerbose()) {
+                        scriptEnvironment1.getLogWriter()
+                                .println(
+                                        "Overriding Exception Obfuscation setting in method '"
+                                                + AbstractExclusionSpec.formatMethod(this, true, classHierarchyQuery)
+                                                + "' in class '"
+                                                + AbstractExclusionSpec.formatClass(this.getOwnerProgramClass(), classHierarchyQuery, true)
+                                                + "' : '"
+                                                + exceptionLevelName
+                                                + "' changed to '"
+                                                + value
+                                                + "'"
+                                );
+                    }
+
+                    switch (value2) {
+                        case 0:
+                            return false;
+                        case 1:
+                            flag3 = false;
+                            break;
+                        case 2:
+                            flag3 = true;
+                    }
+                }
+            }
+
+            if (this.exceptionsAttributeIndex != -1) {
+                ExceptionsAttribute exceptionsAttribute = (ExceptionsAttribute) this.attributes[this.exceptionsAttributeIndex];
+                arrayList = new ArrayList(exceptionsAttribute.getExceptionCount());
+                Enumeration enumeration = exceptionsAttribute.getExceptionClasses();
+
+                while (enumeration.hasMoreElements()) {
+                    arrayList.add(enumeration.nextElement());
+                }
+            }
+
+            flag4 = ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                    .analyzeExceptionObfuscation(
+                            commonSuperTypeResolver1, classHierarchyQuery, list1, list2, arrayList, list3, pairValueMap, flag3, flag2, ignoreMissingReferencesSpec1
+                    );
+        }
+
+        return flag4;
+    }
+
+    @Override
+    public ClassFileBase getOwningClass() {
+        return this.getOwnerProgramClass();
+    }
+
+    public boolean hasZkmAnnotationValues() {
+        return this.zkmAnnotationValues != null;
+    }
+
+    @Override
+    public void clearSynthetic() {
+        int attributeCount = this.attributeCount;
+        super.clearSynthetic();
+        if (attributeCount != this.attributeCount) {
+            this.onAttributesChanged();
+        }
+    }
+
+    public boolean applyAutoReflectionHandling(List list1, String text, List list2, boolean flag, boolean flag2,
+            boolean flag3, CommonSuperTypeResolver commonSuperTypeResolver1, ClassMemberLookup classMemberLookup1,
+            boolean flag4, ScriptEnvironment scriptEnvironment1) throws ZKMException, IOException {
+        return this.codeAttributeIndex_int != -1
+                ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int])
+                .applyAutoReflectionHandling(list1, text, list2, flag, flag2, flag3, commonSuperTypeResolver1, classMemberLookup1, flag4, scriptEnvironment1)
+                : false;
+    }
+
+    @Override
+    public void collectReachableMethods(Set set1, Set set2) throws ZKMProcessingException {
+        if (set1.add(this) && this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectReachableMethods(set1, set2);
+        }
+    }
+
+    public ArrayList getDescriptorProgramClasses() {
+        ArrayList arrayList = new ArrayList();
+        String descriptor = this.getDescriptor();
+        List list1 = ConstantPoolEntry.getParameterTypes(descriptor);
+        String returnDescriptor = ConstantPoolEntry.getReturnDescriptor(descriptor);
+        list1.add(returnDescriptor);
+
+        for (int i = 0; i < list1.size(); i++) {
+            String text = ClassFileBase.extractClassName((String) list1.get(i));
+            if (text != null) {
+                ProgramClass programClass1 = ClassHierarchyNode.findProgramClass(text);
+                if (programClass1 != null) {
+                    arrayList.add(programClass1);
+                }
+            }
+        }
+
+        return arrayList;
+    }
+
+    public int getLocalVariableCount() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getMaxLocals() : 0;
+    }
+
+    @Override
+    public MethodBytecode getBytecode() throws ZKMProcessingException {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getBytecode() : null;
+    }
+
+    @Override
+    public final void collectAttributeReferences(Set set1) {
+        for (int i = 0; i < this.attributeCount; i++) {
+            if (this.attributes[i] instanceof ReferencingAttribute) {
+                ReferencingAttribute referencingAttribute = (ReferencingAttribute) this.attributes[i];
+                referencingAttribute.collectReferencedClasses(set1);
+            } else if (this.attributes[i] instanceof CodeAttributeBody) {
+                CodeAttributeBody codeAttributeBody = (CodeAttributeBody) this.attributes[i];
+                codeAttributeBody.collectAttributeReferences(set1);
+            }
+        }
+    }
+
+    public void collectUsedBootstrapMethods(Set set1) {
+        if (this.codeAttributeIndex_int != -1) {
+            ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).collectUsedBootstrapMethods(set1);
+        }
+    }
+}

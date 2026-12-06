@@ -1,0 +1,17 @@
+package com.zelix.klassmaster.proguard.mapping.parser.ast;
+
+import com.zelix.klassmaster.proguard.ProGuardMappingTranslator;
+import com.zelix.klassmaster.proguard.mapping.parser.ProGuardMappingNode;
+import com.zelix.klassmaster.proguard.mapping.parser.ProGuardMappingSimpleNode;
+
+public class ProGuardMappingASTInput extends ProGuardMappingSimpleNode {
+    public ProGuardMappingASTInput() {
+        super(0);
+    }
+
+    @Override
+    public void translate(Object proGuardMappingNode2, ProGuardMappingTranslator proGuardMappingTranslator) {
+        ProGuardMappingNode proGuardMappingNode = (ProGuardMappingNode) proGuardMappingNode2;
+        super.translate(proGuardMappingNode, proGuardMappingTranslator);
+    }
+}
