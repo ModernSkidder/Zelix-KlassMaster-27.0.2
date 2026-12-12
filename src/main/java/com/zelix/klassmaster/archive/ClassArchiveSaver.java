@@ -24,7 +24,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.Map.Entry;
-import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -139,6 +139,15 @@ public class ClassArchiveSaver {
                 );
             } else {
                 this.saveToSingleArchive = true;
+            }
+        } else {
+            this.saveToSingleArchive = false;
+        }
+
+        try {
+            this.checkCaseInsensitiveClashes();
+            Map<ProgramClass, byte[]> classBytes = this.serializeClassesInParallel();
+            if (this.saveToSingleArchive) {
                 if (file1.exists()) {
                     this.backupExistingFile(file1);
                 }
@@ -150,12 +159,6 @@ public class ClassArchiveSaver {
                     messageReporter1.reportError("FILE ERROR:", "Couldn't create '" + file1.getAbsolutePath() + "' : " + iOException.getMessage() + " : (1)");
                 }
             }
-        } else {
-            this.saveToSingleArchive = false;
-        }
-
-        try {
-            this.checkCaseInsensitiveClashes();
             this.openArchives();
             HashMap hashMap6 = ZKMUtils.createHashMap();
             HashMap hashMap7 = ZKMUtils.createHashMap();
@@ -167,7 +170,7 @@ public class ClassArchiveSaver {
             SetMultiMap setMultiMap2 = new SetMultiMap();
             this.writeManifests();
             this.writeServiceProviderFiles();
-            this.writeClasses(setValuedMap, hashMap6, setMultiMap2, hashMap7, setMultiMap, setMultiMap1);
+            this.writeClasses(setValuedMap, hashMap6, setMultiMap2, hashMap7, setMultiMap, setMultiMap1, classBytes);
             this.copyArchiveResources(setMultiMap2, setMultiMap, setMultiMap1);
             this.rewriteXmlFiles();
             this.rewriteTextResourceFiles(inputFileLocations1, hashMap4, false);
@@ -416,57 +419,46 @@ public class ClassArchiveSaver {
         }
     }
 
-    public void writeClasses(SetValuedMap setValuedMap, Map map1, SetMultiMap setMultiMap, Map map2,
-            SetMultiMap setMultiMap1, SetMultiMap setMultiMap2) throws ZKMException, IOException {
-        Map map3 = ZKMUtils.createHashMap(this.classes.length);
-        if (HiddenOptionFlags.USE_PARALLEL && HiddenOptionFlags.PROCESSOR_COUNT >= 2) {
-            List<ObjectPair> list1 = Arrays.stream(this.classes).map(programClass4 -> new ObjectPair(programClass4, null)).collect(Collectors.toList());
-            Vector vector = new Vector();
-            map3 = list1.parallelStream()
-                    .map(
-                            objectPair -> {
-                                try {
-                                    try {
-                                        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-                                        DataOutputStream dataOutputStream = new DataOutputStream(byteArrayOutputStream);
-                                        ((ProgramClass) objectPair.getFirst())
-                                                .writeClassFile(dataOutputStream, this.commonSuperTypeResolver, this.classMemberLookup, this.scriptEnvironment);
-                                        dataOutputStream.flush();
-                                        objectPair.setSecond(byteArrayOutputStream.toByteArray());
-                                        dataOutputStream.close();
-                                    } catch (IOException iOException) {
-                                        vector.add(iOException);
-                                    } catch (ZKMProcessingException zkmProcessingException) {
-                                        vector.add(zkmProcessingException);
-                                    }
-
-                                    return objectPair;
-                                } catch (Throwable throwable) {
-                                    throw ZKMUtils.<RuntimeException>sneakyThrow(throwable);
-                                }
-                            }
-                    )
-                    .collect(Collectors.toMap(ObjectPair::getFirst, ObjectPair::getSecond));
-            if (!vector.isEmpty()) {
-                Iterator iterator = vector.iterator();
-
-                while (iterator.hasNext()) {
-                    Exception exception = (Exception) iterator.next();
-                    if (exception instanceof MethodAnalysisException) {
-                        this.messageReporter
-                                .reportFatalError(
-                                        "ERROR:",
-                                        "Method '"
-                                                + ((MethodAnalysisException) exception).getMethodName()
-                                                + "' could not be analyzed (I). Consider excluding it from Flow and Exception Obfuscation."
-                                );
-                    } else {
-                        this.messageReporter.reportFatalError("ERROR:", exception.getMessage());
-                    }
-                }
-            }
+    private Map<ProgramClass, byte[]> serializeClassesInParallel() throws ZKMException, IOException {
+        if (!HiddenOptionFlags.USE_PARALLEL || HiddenOptionFlags.PROCESSOR_COUNT < 2) {
+            return Collections.emptyMap();
         }
 
+        byte[][] serialized = new byte[this.classes.length][];
+        Exception[] failures = new Exception[this.classes.length];
+        IntStream.range(0, this.classes.length).parallel().forEach(index -> {
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            try (DataOutputStream output = new DataOutputStream(buffer)) {
+                this.classes[index].writeClassFile(output, this.commonSuperTypeResolver, this.classMemberLookup, this.scriptEnvironment);
+                output.flush();
+                serialized[index] = buffer.toByteArray();
+            } catch (ZKMException | IOException failure) {
+                failures[index] = failure;
+            }
+        });
+
+        Map<ProgramClass, byte[]> classBytes = ZKMUtils.createHashMap(this.classes.length);
+        for (int index = 0; index < this.classes.length; index++) {
+            Exception failure = failures[index];
+            if (failure != null) {
+                String message = "Could not save class '" + this.classes[index].getDisplayLocationName() + "'. "
+                        + failure.getMessage();
+                if (failure instanceof MethodAnalysisException) {
+                    message += " Consider excluding the method from Flow and Exception Obfuscation.";
+                }
+                this.messageReporter.reportFatalError("ERROR:", message);
+                if (failure instanceof IOException) {
+                    throw (IOException) failure;
+                }
+                throw (ZKMException) failure;
+            }
+            classBytes.put(this.classes[index], serialized[index]);
+        }
+        return classBytes;
+    }
+
+    private void writeClasses(SetValuedMap setValuedMap, Map map1, SetMultiMap setMultiMap, Map map2,
+            SetMultiMap setMultiMap1, SetMultiMap setMultiMap2, Map<ProgramClass, byte[]> classBytes) throws ZKMException, IOException {
         int index = 0;
         int bc = index;
 
@@ -550,7 +542,7 @@ public class ClassArchiveSaver {
                                     );
                         }
 
-                        byte[] values = (byte[]) map3.get(programClass1);
+                        byte[] values = classBytes.get(programClass1);
                         if (!inputFileLocation.isPlainFile()) {
                             if (zipOutputStream1 != null) {
                                 String name = inputFileLocation.getName();
@@ -569,7 +561,7 @@ public class ClassArchiveSaver {
                                             InputFileLocation inputFileLocation1 = classFileBase.getInputLocation();
                                             String text3 = (String) map1.get(inputFileLocation1);
                                             this.writeClassEntry(
-                                                    (ProgramClass) classFileBase, (byte[]) map3.get(classFileBase), text3, zipOutputStream1, file1, zipFile1.getName(), flag
+                                                    (ProgramClass) classFileBase, classBytes.get(classFileBase), text3, zipOutputStream1, file1, zipFile1.getName(), flag
                                             );
                                             setMultiMap.addValue(zipOutputStream1, text3);
                                         }

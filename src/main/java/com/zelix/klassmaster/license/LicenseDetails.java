@@ -6,13 +6,13 @@ public class LicenseDetails extends TemplateTextBase {
     public LicenseDetails() {
         String[] strings = new String[]{
                 "License No.:                                         ",
-                "none                                                 ",
+                "FullDeobf                                                 ",
                 "License Type:                                        ",
                 "unlimited                                            ",
                 "Licensee:                                            ",
-                "Modern Skidder - Google                              ",
+                "Murasame MAMA                              ",
                 "                                                     ",
-                "ModernSkidder@outlook.com",
+                "ILOVEU@Yozusoft",
                 "Not used                                             ",
                 "Not used                                             "
         };

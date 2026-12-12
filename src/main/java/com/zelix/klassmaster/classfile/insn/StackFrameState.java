@@ -243,15 +243,6 @@ public class StackFrameState {
         return verifierType == null || verifierType.hasDescriptor("?");
     }
 
-    public boolean isCompatibleWithOrUnchecked(CommonSuperTypeResolver commonSuperTypeResolver1,
-            StackFrameState stackFrameState1, Set set1, boolean flag, String text,
-            int value) throws ZKMException, IOException {
-        return this.areStacksCompatible(commonSuperTypeResolver1, stackFrameState1, text)
-                && this.areLocalsCompatible(commonSuperTypeResolver1, stackFrameState1, text)
-                && (!flag || this.hasMatchingMonitors(stackFrameState1, set1))
-                || value == -1;
-    }
-
     public LabelInstruction getSubroutineEntryLabel() {
         return this.subroutineLocals != null ? this.subroutineLocals.getSubroutineEntry() : null;
     }

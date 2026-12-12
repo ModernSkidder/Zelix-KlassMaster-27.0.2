@@ -1854,8 +1854,9 @@ public class MethodParameterChanger extends OpaquePredicateBase implements Synth
         }
 
         ProgramClass programClass1 = methodInfo1.getOwnerProgramClass();
+        // 同 canKeyStringEncryption：密钥链基础设施在小规模输入上不会构建，
+        // 这里不再要求 hasInitNode，让 indy 常量加密在任意规模输入上都能生效。
         return (programClass1.supportsJava8() || programClass1.supportsJava4() && !programClass1.isInterface())
-                && this.hasInitNode(methodInfo1)
                 && this.longEncryptionClasses.contains(programClass1)
                 && HiddenOptionFlags.LONG_ENCRYPT_DES
                 && ZKMUtils.isClassAvailable();
@@ -2608,8 +2609,12 @@ public class MethodParameterChanger extends OpaquePredicateBase implements Synth
         }
 
         ProgramClass programClass1 = methodInfo1.getOwnerProgramClass();
+        // 原版要求该 <clinit> 已被纳入参数密钥链（hasInitNode）。密钥链基础设施只在变更集
+        // 超过 31 项时才会构建，因此小规模输入上这个条件永远不成立，invokedynamic 字符串
+        // 加密也就永远无法启用。indy 的解密路径本身不依赖密钥链 helper，这里放宽为
+        // 「<clinit> 存在即可」。
         return (programClass1.supportsJava8() || programClass1.supportsJava4() && !programClass1.isInterface())
-                && this.hasInitNode(methodInfo1)
+                && methodInfo1 != null
                 && this.stringEncryptionClasses.contains(programClass1)
                 && HiddenOptionFlags.STRING_ENCRYPT_DES
                 && ZKMUtils.isClassAvailable();
@@ -3024,8 +3029,8 @@ public class MethodParameterChanger extends OpaquePredicateBase implements Synth
         }
 
         ProgramClass programClass1 = methodInfo1.getOwnerProgramClass();
+        // 同 canKeyStringEncryption：不再要求 hasInitNode。
         return (programClass1.supportsJava8() || programClass1.supportsJava4() && !programClass1.isInterface())
-                && this.hasInitNode(methodInfo1)
                 && this.integerEncryptionClasses.contains(programClass1)
                 && HiddenOptionFlags.INTEGER_ENCRYPT_DES
                 && ZKMUtils.isClassAvailable();

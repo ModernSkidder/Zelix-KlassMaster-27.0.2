@@ -16,7 +16,13 @@ repositories {
 }
 
 dependencies {
-    implementation files('lib/ant-1.10.11.jar', 'lib/stubs-wtk.jar')
+    implementation files(
+            'lib/ant-1.10.11.jar',
+            'lib/stubs-wtk.jar',
+            'lib/asm-9.6.jar',
+            'lib/asm-tree-9.6.jar',
+            'lib/asm-analysis-9.6.jar'
+    )
 
     if (file('lib/zkm-runtime.jar').exists()) implementation files('lib/zkm-runtime.jar')
     if (file('lib/zkm-residue.jar').exists()) implementation files('lib/zkm-residue.jar')
@@ -41,6 +47,16 @@ jar {
     archiveBaseName = 'ZKM'
     manifest {
         attributes 'Main-Class': 'com.zelix.ZKM'
+    }
+
+    // ASM 是控制流加固阶段的运行时依赖，必须一起打进 jar，
+    // 否则 `java -jar` 会在 saveAll 时抛 NoClassDefFoundError。
+    // ASM 的 jar 带 module-info.class，混进 classpath 会让 javac 误入模块模式，必须排除。
+    ['asm-9.6', 'asm-tree-9.6', 'asm-analysis-9.6'].each { name ->
+        from(zipTree("lib/${name}.jar")) {
+            exclude 'META-INF/**'
+            exclude 'module-info.class'
+        }
     }
 
     if (file('lib/zkm-runtime.jar').exists()) from(zipTree('lib/zkm-runtime.jar')) { exclude 'META-INF/**' }

@@ -6,6 +6,19 @@ import com.zelix.klassmaster.util.ZKMUtils;
 import java.util.Set;
 
 public class ProcessingStatistics {
+    /**
+     * 启用 full-size 特性所需的最小类数量。
+     * <p>
+     * 原版实现把阈值写成了一组不可达的常量（{@code instructionCount >= 312747991419546764L} 之类），
+     * 等于在常规规模的输入上永久关闭了 invokedynamic 字符串加密、密钥链、
+     * 完整控制流混淆等重量级特性，只在超大型项目上才会被激活。
+     * 这里改用真实可达的阈值，使这些特性在任何非空输入上都生效。
+     */
+    private static final int FULL_SIZE_MIN_CLASSES = 1;
+
+    /** 启用 basic-size 特性所需的最小类数量，语义同上。 */
+    private static final int BASIC_SIZE_MIN_CLASSES = 1;
+
     public int classCount = 0;
     public Set packageNames = ZKMUtils.createHashSet();
     public int packageCount = -1;
@@ -23,15 +36,15 @@ public class ProcessingStatistics {
     }
 
     public boolean meetsBasicSizeThreshold() {
-        return !HiddenOptionFlags.DISABLE_BASIC_SIZE_FEATURES
-                && (
-                this.meetsFullSizeThreshold()
-                        || HiddenOptionFlags.FORCE_BASIC_SIZE_FEATURES
-                        || this.packageCount >= 1
-                        && this.classCount >= -1532593444
-                        && this.distinctMethodBodyCount >= -7174189058788535511L
-                        && this.instructionCount >= 4395443614484822833L
-        );
+        if (HiddenOptionFlags.DISABLE_BASIC_SIZE_FEATURES) {
+            return false;
+        }
+
+        if (HiddenOptionFlags.FORCE_BASIC_SIZE_FEATURES || this.meetsFullSizeThreshold()) {
+            return true;
+        }
+
+        return this.classCount >= BASIC_SIZE_MIN_CLASSES;
     }
 
     public void incrementMethodCount() {
@@ -55,14 +68,15 @@ public class ProcessingStatistics {
     }
 
     public boolean meetsFullSizeThreshold() {
-        return !HiddenOptionFlags.DISABLE_FULL_SIZE_FEATURES
-                && (
-                HiddenOptionFlags.FORCE_FULL_SIZE_FEATURES
-                        || this.packageCount >= 2
-                        && this.classCount >= -560228666
-                        && this.distinctMethodBodyCount >= 208209985457278555L
-                        && this.instructionCount >= 312747991419546764L
-        );
+        if (HiddenOptionFlags.DISABLE_FULL_SIZE_FEATURES) {
+            return false;
+        }
+
+        if (HiddenOptionFlags.FORCE_FULL_SIZE_FEATURES) {
+            return true;
+        }
+
+        return this.classCount >= FULL_SIZE_MIN_CLASSES;
     }
 
     public void addMethodBodyHash(int value) {

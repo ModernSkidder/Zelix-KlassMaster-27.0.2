@@ -230,23 +230,18 @@ public class BasicBlock extends EncodedKeyTable implements Comparable {
         }
 
         for (int i = this.endIndex - 1; i >= count; i += -1) {
-            if (stackFrameStates[i].isFullyInitialized()
-                    && stackFrameState.isCompatibleWithOrUnchecked(
-                    commonSuperTypeResolver1,
-                    stackFrameStates[i],
-                    set1,
-                    flag,
-                    text,
-                    (
-                            HiddenOptionFlags.skipFrameCompatibilityCheck
-                                    || HiddenOptionFlags.FRAME_CHECK_MODE == null && !HiddenOptionFlags.ENFORCE_FRAME_CHECK
-                                    || HiddenOptionFlags.FORCE_SKIP_FRAME_CHECK
-                    )
-                            && !this.checkClassDigests(((ClassRepository) commonSuperTypeResolver1.getHierarchyQuery()).getClassDigests(), scriptEnvironment1)
-                            ? -1
-                            : 1
-            )
-                    && stackFrameState.getSubroutineEntryLabel() == stackFrameStates[i].getSubroutineEntryLabel()) {
+            StackFrameState targetFrame = stackFrameStates[i];
+            if (!targetFrame.isFullyInitialized()) {
+                continue;
+            }
+
+            boolean skipMonitorCheck = (HiddenOptionFlags.skipFrameCompatibilityCheck
+                    || HiddenOptionFlags.FRAME_CHECK_MODE == null && !HiddenOptionFlags.ENFORCE_FRAME_CHECK
+                    || HiddenOptionFlags.FORCE_SKIP_FRAME_CHECK)
+                    && !this.checkClassDigests(((ClassRepository) commonSuperTypeResolver1.getHierarchyQuery()).getClassDigests(), scriptEnvironment1);
+            // The JVM checks the stack and locals on both sides of a branch, even with a constant condition.
+            if (stackFrameState.isCompatibleWith(commonSuperTypeResolver1, targetFrame, set1, flag && !skipMonitorCheck, text)
+                    && stackFrameState.getSubroutineEntryLabel() == targetFrame.getSubroutineEntryLabel()) {
                 observableHolder.setValue(this);
                 return i;
             }

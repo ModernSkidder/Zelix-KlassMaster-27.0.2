@@ -787,10 +787,13 @@ public abstract class HiddenOptionFlags extends SystemEnvironmentConstants {
                         "c5307e2a70eb81c9783b3f7d2b44712c861cbebeeb19726f108b2fe047883a2b185e15bbd32ff696da1984f54279bee80e7845f7602826deb3f9536d3c73e65a", "false"
                 )
                 .equals("true");
-        SEVEN_BIT_STRING_KEYS = !ZKMUtils.getHashedSystemProperty(
-                        "abe695e8820dc8181d36a1d37bc767d4d9d2fa688c4c915b62f8dee8a0157361af4869fadbb6fa679d5deac4d0495f9d65cfa8c08adce2e2c528100f6411f6e4", "true"
+        // 原版默认开启「7 位密钥」，也就是把字符串加密里每个 XOR 密钥的取值空间
+        // 从 0..255 砍到 0..127，等于白白丢掉一半密钥熵。这里默认改为 8 位全量，
+        // 需要旧行为时再通过隐藏属性显式打开。
+        SEVEN_BIT_STRING_KEYS = ZKMUtils.getHashedSystemProperty(
+                        "abe695e8820dc8181d36a1d37bc767d4d9d2fa688c4c915b62f8dee8a0157361af4869fadbb6fa679d5deac4d0495f9d65cfa8c08adce2e2c528100f6411f6e4", "false"
                 )
-                .equals("false");
+                .equals("true");
         FIXED_PARAMETER_KEY = ZKMUtils.getHashedSystemProperty(
                         "a42584d7612eb76092e3bc4493ff3836f08ecfd75174e162fe746e609e236fdd6ad658c55e05066a8bdd3e1e61a28b7137e65cad205d63bf1bbb2c0ffdcd43aa", "false"
                 )

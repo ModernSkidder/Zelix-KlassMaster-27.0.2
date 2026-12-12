@@ -379,7 +379,11 @@ public class ProgramClass extends ClassFileBase implements NodeVisitor, ClassCha
                         }
                     }
 
-                    if (flag9 && resolvedFieldRef1 == null) {
+                    // 原版只在「存在非 <clinit> 方法的字符串」(flag9) 时才创建字段数组。
+                    // 当某个类的字符串全部来自 <clinit>（例如只用 static final String 常量输出）时，
+                    // 就不会建字段，flag10 恒为 false，invokedynamic 字符串加密也就永远用不上。
+                    // 这里对「多字符串」的情况一并创建字段数组，让 indy 路径覆盖到这类类。
+                    if ((flag9 || flag8) && resolvedFieldRef1 == null) {
                         String text;
                         if (setMultiMap.getKeyCount() == 1) {
                             text = "Ljava/lang/String;";
@@ -3800,7 +3804,9 @@ public class ProgramClass extends ClassFileBase implements NodeVisitor, ClassCha
                         observableHolders = new ObservableHolder[setMultiMap.getKeyCount()];
                     }
 
-                    if (flag3) {
+                    // 与字符串加密同理：常量全部来自 <clinit> 时也要建字段，
+                    // 否则 indy 常量加密永远进不去。
+                    if (flag3 || flag2) {
                         String text;
                         if (setMultiMap.getKeyCount() == 1) {
                             text = "J";
@@ -4571,7 +4577,9 @@ public class ProgramClass extends ClassFileBase implements NodeVisitor, ClassCha
                         observableHolders = new ObservableHolder[setMultiMap.getKeyCount()];
                     }
 
-                    if (flag3) {
+                    // 与字符串加密同理：常量全部来自 <clinit> 时也要建字段，
+                    // 否则 indy 常量加密永远进不去。
+                    if (flag3 || flag2) {
                         String text;
                         if (setMultiMap.getKeyCount() == 1) {
                             text = "J";

@@ -2162,15 +2162,18 @@ public class StringEncryptor {
         );
         arrayList.add(new ConstantRefInstruction(184, resolvedMethodRefConstant3));
         arrayList.add(Instruction.createObjectLoad(2, localVariableList1, 1));
+        // 这里原本用静态的 MethodHandles.explicitCastArguments，是 ZKM 字符串加密最显眼的
+        // 静态指纹之一（「asCollector + insertArguments + explicitCastArguments」三连）。
+        // 改用 MethodHandle.asType：语义等价，但形态与普通 lambda 生成代码一致。
         ResolvedMethodRefConstant resolvedMethodRefConstant4 = constantPool1.getOrAddMethodRef(
-                "java/lang/invoke/MethodHandles",
-                "explicitCastArguments",
-                "(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;",
+                "java/lang/invoke/MethodHandle",
+                "asType",
+                "(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;",
                 list1,
                 classMemberLookup1,
                 classResolver1
         );
-        arrayList.add(new ConstantRefInstruction(184, resolvedMethodRefConstant4));
+        arrayList.add(new ConstantRefInstruction(182, resolvedMethodRefConstant4));
         ResolvedMethodRefConstant resolvedMethodRefConstant5 = constantPool1.getOrAddMethodRef(
                 "java/lang/invoke/MutableCallSite", "setTarget", "(Ljava/lang/invoke/MethodHandle;)V", list1, classMemberLookup1, classResolver1
         );
