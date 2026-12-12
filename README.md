@@ -59,3 +59,12 @@ java -jar build/libs/ZKM-27.0.2.jar
 - License text shown in the splash/About banner comes from
   `com.zelix.klassmaster.license.LicenseDetails`.
 - Command-line / script mode does not open any window and is unaffected by the dialog.
+
+## Special Thanks / 特别鸣谢
+
+- **[cubk](https://github.com/StylesFoundation/OpenZKM)** — [OpenZKM](https://github.com/StylesFoundation/OpenZKM)
+  was used as the naming reference when restoring the obfuscated class, field, method and local
+  variable names in this source tree.
+
+  本项目在还原被混淆的类名、字段名、方法名与局部变量名时，参考了
+  [OpenZKM](https://github.com/StylesFoundation/OpenZKM) 的官方命名。
